@@ -32,6 +32,9 @@ class PlaybackController(
     private val _state = MutableStateFlow(PlaybackUiState(playbackState = player.playbackState))
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    /** 当前显示的这条错误是否来自移动数据闸门(决定跳转时要不要重试,见 [listener]) */
+    private var errorBlockedByGate = false
+
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             _state.value = _state.value.copy(
@@ -47,23 +50,57 @@ class PlaybackController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            errorBlockedByGate = blockedByGate(error)
             _state.value = _state.value.copy(error = describeError(error))
         }
+
+        /**
+         * 用户主动跳转(进度条拖动 / 横向滑动 / 双击快进)即视为放弃上一次失败:
+         * 清掉错误提示。
+         *
+         * 清提示之外还得补一次 [Player.prepare]:分片缺失这类致命错误让播放器停在
+         * STATE_IDLE,而 ExoPlayer 报错后**不会自己重试**——`seekTo` 只改位置、`play()`
+         * 只改 playWhenReady,两者都不会重新加载,于是“跳转”看起来毫无反应(连进度条
+         * 也停在原处)。prepare 会清掉 player 上的 error 并从跳转后的位置重新加载。
+         *
+         * 移动数据闸门的 403 不在此列:那与位置无关,重试只会再撞一次闸门、提示立刻
+         * 重新冒出来;该由用户点播放走“本次继续”显式放行。
+         */
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+            if (_state.value.error == null) return
+            val gateBlocked = errorBlockedByGate
+            clearError()
+            if (gateBlocked) return
+            if (player.playbackState != Player.STATE_IDLE) return
+            if (player.mediaItemCount == 0) return
+            player.prepare()
+        }
+    }
+
+    private fun clearError() {
+        errorBlockedByGate = false
+        if (_state.value.error != null) _state.value = _state.value.copy(error = null)
     }
 
     /**
      * 403 只可能是本机代理的移动数据闸门(百度侧错误一律转 502/500),
      * 所以不必再判断当前网络 —— 错误到这里时用户可能已经切回 WiFi。
      */
-    private fun describeError(error: PlaybackException): String {
-        val blockedByGate = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+    private fun blockedByGate(error: PlaybackException): Boolean =
+        error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
             error.message?.contains("403") == true
-        return if (blockedByGate) {
+
+    private fun describeError(error: PlaybackException): String =
+        if (blockedByGate(error)) {
             "已暂停:当前为移动数据"
         } else {
             "${error.errorCodeName}: ${error.message ?: ""}"
         }
-    }
 
     init {
         player.addListener(listener)
@@ -78,7 +115,7 @@ class PlaybackController(
      *             (后者在 MediaController 上可能被丢弃)。
      */
     fun play(fanCode: String, info: MovieInfo? = null, startPositionMs: Long = 0L) {
-        _state.value = _state.value.copy(error = null)
+        clearError()
         val id = fanCode.trim()
         val metadata = buildMediaMetadata(id, info)
         val item = MediaItem.Builder()
@@ -134,6 +171,8 @@ class PlaybackController(
 
     /** 停止并清空,避免旧影片画面/封面残留(离开播放页) */
     fun release() {
+        // 播放会话结束,上一次的错误提示也不该带到下一部影片
+        clearError()
         player.stop()
         player.clearMediaItems()
     }
