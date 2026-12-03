@@ -18,7 +18,11 @@ import kotlinx.coroutines.flow.map
  * 手机端不需要 Redis；port=0 表示自动选择空闲端口。
  */
 data class AppConfig(
-    val accessToken: String? = null,
+    /**
+     * 账号池:有序的百度网盘凭证列表,第一行为首选账号。顺序即探测顺序与优先级
+     * (同一部片多个账号都有时,配置靠前的账号胜出)。
+     */
+    val accessTokens: List<String> = emptyList(),
     val cacheTtlSec: Long = 3600,
     val port: Int = 0,
     val movieApiBaseUrl: String = DEFAULT_MOVIE_API_BASE_URL,
@@ -41,6 +45,17 @@ data class AppConfig(
     companion object {
         /** 影片信息服务(movie_api)地址,末尾带路径前缀 */
         const val DEFAULT_MOVIE_API_BASE_URL = "https://www.asitanokibou.xyz/movies/"
+
+        /**
+         * 账号池文本 → 列表:**换行或逗号分隔**(兼容从 python `ACCESS_TOKENS` 逗号写法粘贴),
+         * 去空项、去重保序;第一项即首选账号。
+         */
+        fun parseTokens(raw: String?): List<String> =
+            raw?.split('\n', ',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.distinct()
+                ?: emptyList()
     }
 }
 
@@ -50,7 +65,9 @@ class AppSettings(private val context: Context) {
 
     val configFlow: Flow<AppConfig> = context.dataStore.data.map { p ->
         AppConfig(
-            accessToken = p[KEY_TOKEN],
+            // 新键优先;无记录时回落旧键(老用户升级不丢配置)
+            accessTokens = p[KEY_TOKENS]?.let(AppConfig::parseTokens)
+                ?: AppConfig.parseTokens(p[KEY_TOKEN]),
             cacheTtlSec = p[KEY_TTL] ?: 3600,
             port = p[KEY_PORT] ?: 0,
             movieApiBaseUrl = p[KEY_MOVIE_API_BASE_URL] ?: AppConfig.DEFAULT_MOVIE_API_BASE_URL,
@@ -66,13 +83,19 @@ class AppSettings(private val context: Context) {
     /** 读取一次当前配置快照 */
     suspend fun get(): AppConfig = configFlow.first()
 
-    suspend fun setAccessToken(token: String) {
-        context.dataStore.edit { it[KEY_TOKEN] = token }
+    /** 覆盖账号池(第一项 = 首选账号) */
+    suspend fun setAccessTokens(tokens: List<String>) {
+        context.dataStore.edit {
+            it[KEY_TOKENS] = tokens.joinToString("\n")
+            it.remove(KEY_TOKEN)
+        }
     }
 
     suspend fun update(config: AppConfig) {
         context.dataStore.edit { p ->
-            config.accessToken?.let { p[KEY_TOKEN] = it }
+            // 账号池只有一个来源:写新键并清掉旧键,避免双源
+            p[KEY_TOKENS] = config.accessTokens.joinToString("\n")
+            p.remove(KEY_TOKEN)
             p[KEY_TTL] = config.cacheTtlSec
             p[KEY_PORT] = config.port
             p[KEY_MOVIE_API_BASE_URL] = config.movieApiBaseUrl
@@ -87,6 +110,7 @@ class AppSettings(private val context: Context) {
 
     companion object {
         private val KEY_TOKEN = stringPreferencesKey("access_token")
+        private val KEY_TOKENS = stringPreferencesKey("access_tokens")
         private val KEY_TTL = longPreferencesKey("cache_ttl_sec")
         private val KEY_PORT = intPreferencesKey("port")
         private val KEY_MOVIE_API_BASE_URL = stringPreferencesKey("movie_api_base_url")

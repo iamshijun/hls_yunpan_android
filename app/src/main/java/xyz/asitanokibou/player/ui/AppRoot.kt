@@ -53,7 +53,7 @@ fun AppRoot(
     val nav = rememberNavState()
     val scope = rememberCoroutineScope()
     val config by settings.configFlow.collectAsState(initial = AppConfig())
-    val hasToken = !config.accessToken.isNullOrBlank()
+    val hasToken = config.accessTokens.isNotEmpty()
     val colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
 
     // 播放页全屏状态:提升到 AppRoot 持有,分屏时全屏要整屏盖住左栏;
@@ -275,7 +275,7 @@ fun AppRoot(
                     is Screen.Settings -> {
                         Box(modifier = Modifier.fillMaxSize()) {
                             SettingsScreen(
-                                initialToken = config.accessToken ?: "",
+                                initialTokens = config.accessTokens.joinToString("\n"),
                                 initialMovieApiBaseUrl = config.movieApiBaseUrl,
                                 initialBackgroundPlayback = config.backgroundPlayback,
                                 initialDoubleTapToSeek = config.doubleTapToSeek,
@@ -292,12 +292,12 @@ fun AppRoot(
                                     // 进度记录也算本机缓存:一并清掉,否则「清除缓存」后仍在续播旧位置
                                     scope.launch { playProgressStore?.clear() }
                                 },
-                                onSave = { token, movieApiBaseUrl, backgroundPlayback, doubleTapToSeek, autoPlay,
+                                onSave = { tokens, movieApiBaseUrl, backgroundPlayback, doubleTapToSeek, autoPlay,
                                     allowPlaybackOnMetered, allowDownloadOnMetered, skipAllMissingSegments ->
                                     scope.launch {
                                         settings.update(
                                             config.copy(
-                                                accessToken = token,
+                                                accessTokens = tokens,
                                                 movieApiBaseUrl = movieApiBaseUrl,
                                                 backgroundPlayback = backgroundPlayback,
                                                 doubleTapToSeek = doubleTapToSeek,

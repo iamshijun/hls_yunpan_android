@@ -30,10 +30,16 @@ class AppContainer(context: Context) {
     val appSettings = AppSettings(context)
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val _token = MutableStateFlow<String?>(null)
-    val token: StateFlow<String?> = _token
+    /** 账号池(有序,首个 = 首选账号);设置改后立即生效 */
+    private val _tokens = MutableStateFlow<List<String>>(emptyList())
+    val tokens: StateFlow<List<String>> = _tokens
 
-    val baiduYunClient: BaiduYunClient = BaiduYunClient(tokenProvider = { _token.value })
+    /**
+     * 共享(首选账号)客户端。**片库列表与下载固定只认首选账号** —— 约束写进名字:
+     * 跨账号列表合并与下载任务绑定账号是两张独立议题票,不在这里悄悄放开。
+     */
+    val preferredClient: BaiduYunClient =
+        BaiduYunClient(tokenProvider = { _tokens.value.firstOrNull() })
 
     private val _movieApiBaseUrl = MutableStateFlow(AppConfig.DEFAULT_MOVIE_API_BASE_URL)
 
@@ -52,11 +58,11 @@ class AppContainer(context: Context) {
     val backgroundPlayback: StateFlow<Boolean> = _backgroundPlayback
 
     /** 影片库统一接缝:列表分页 + 单部详情都经过这里 */
-    val movieRepository: MovieRepository = MovieRepository(baiduYunClient, movieInfoClient)
+    val movieRepository: MovieRepository = MovieRepository(preferredClient, movieInfoClient)
 
     /** 下载调度器:最多同时下载 MAX_CONCURRENT 个 + 分片粒度续传(逻辑独立于任何 Service,Service 只是前台宿主) */
     val downloadManager: DownloadManager =
-        DownloadManager(context, baiduYunClient, networkGate = networkGate, settings = appSettings)
+        DownloadManager(context, preferredClient, networkGate = networkGate, settings = appSettings)
 
     /** 稍后再看列表的本地持久化;播放页 toggle 写入,列表页读取 */
     val watchLaterStore: WatchLaterStore = WatchLaterStore(context)
@@ -65,7 +71,7 @@ class AppContainer(context: Context) {
 
     init {
         appScope.launch {
-            appSettings.configFlow.map { it.accessToken }.collect { _token.value = it }
+            appSettings.configFlow.map { it.accessTokens }.collect { _tokens.value = it }
         }
         appScope.launch {
             appSettings.configFlow.map { it.movieApiBaseUrl }.collect { _movieApiBaseUrl.value = it }
@@ -93,8 +99,8 @@ class AppContainer(context: Context) {
     fun createProxyGraph(config: AppConfig): ProxyGraph {
         // 账号池定位器:首选账号用共享 client,其余账号按需建;列表每次定位重新读
         val locator = MediaLocator(
-            defaultClient = baiduYunClient,
-            tokenProvider = { listOfNotNull(_token.value?.takeIf { it.isNotBlank() }) },
+            defaultClient = preferredClient,
+            tokenProvider = { _tokens.value },
             ttlMillis = config.cacheTtlSec * 1000L,
         )
 

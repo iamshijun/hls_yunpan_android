@@ -43,8 +43,10 @@ import xyz.asitanokibou.player.progress.PlaybackServiceOnly
  * - 以 mediaPlayback 前台服务运行（Media3 自动管理前台通知与保活）
  * - 后台播放:默认开启;关闭时 UI 层在离开应用时暂停,本服务在任务被划掉时停止
  *
- * 注意：access_token 通过 BaiduYunClient 的 tokenProvider 动态读取，改 token 立即生效；
- * fsid 缓存 TTL(及端口)在服务启动时快照，修改需重启服务生效（MVP）。
+ * 注意：本服务构造的 playlist URL **不带任何凭证**，播放器对账号无感知;账号选择在代理层:
+ * 未点名账号时按账号池顺序探测(第一个能找到该影片的账号胜出),命中账号的 token 由代理
+ * 注入进返回的 m3u8,分片请求再带回来。账号池每请求重新读取,改设置立即生效,删掉的账号
+ * 会被关闭;fsid 缓存 TTL(及端口)在服务启动时快照，修改需重启服务生效（MVP）。
  * 后台播放开关通过 AppContainer 的 StateFlow 实时读取，修改立即生效。
  */
 class PlaybackService : MediaSessionService() {

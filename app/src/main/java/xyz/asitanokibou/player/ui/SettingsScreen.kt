@@ -28,10 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import xyz.asitanokibou.player.config.AppConfig
 
 @Composable
 internal fun SettingsScreen(
-    initialToken: String,
+    initialTokens: String,
     initialMovieApiBaseUrl: String,
     initialBackgroundPlayback: Boolean,
     initialDoubleTapToSeek: Boolean,
@@ -43,7 +44,7 @@ internal fun SettingsScreen(
     onClearProgress: () -> Unit,
     onClearCaches: () -> Unit,
     onSave: (
-        token: String,
+        tokens: List<String>,
         movieApiBaseUrl: String,
         backgroundPlayback: Boolean,
         doubleTapToSeek: Boolean,
@@ -54,7 +55,7 @@ internal fun SettingsScreen(
     ) -> Unit,
     onBack: () -> Unit,
 ) {
-    var token by remember { mutableStateOf(initialToken) }
+    var tokens by remember { mutableStateOf(initialTokens) }
     var movieApiBaseUrl by remember { mutableStateOf(initialMovieApiBaseUrl) }
     var backgroundPlayback by remember { mutableStateOf(initialBackgroundPlayback) }
     var doubleTapToSeek by remember { mutableStateOf(initialDoubleTapToSeek) }
@@ -111,10 +112,17 @@ internal fun SettingsScreen(
             Text("设置", style = MaterialTheme.typography.titleLarge)
 
             OutlinedTextField(
-                value = token,
-                onValueChange = { token = it },
+                value = tokens,
+                onValueChange = { tokens = it },
                 label = { Text("百度网盘 access_token") },
-                singleLine = true,
+                supportingText = {
+                    Text(
+                        "一行一个,第一行为首选账号;播放按顺序探测,第一个找到影片的账号生效。" +
+                            "片库列表与下载固定使用首选账号。"
+                    )
+                },
+                minLines = 3,
+                maxLines = 6,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -288,7 +296,7 @@ internal fun SettingsScreen(
                 Button(
                     onClick = {
                         onSave(
-                            token.trim(),
+                            AppConfig.parseTokens(tokens),
                             movieApiBaseUrl.trim(),
                             backgroundPlayback,
                             doubleTapToSeek,
@@ -303,7 +311,7 @@ internal fun SettingsScreen(
             }
 
             Text(
-                "提示：修改缓存开关需重启播放服务生效；access_token、影片信息服务地址、后台播放、双击快进/后退、自动播放、两个移动数据开关与「跳过所有缺失分片」修改后立即生效。留空服务地址则列表不显示影片详情。",
+                "提示：修改缓存开关需重启播放服务生效；access_token 列表、影片信息服务地址、后台播放、双击快进/后退、自动播放、两个移动数据开关与「跳过所有缺失分片」修改后立即生效(改账号列表会关闭被删账号的客户端)。留空服务地址则列表不显示影片详情。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
