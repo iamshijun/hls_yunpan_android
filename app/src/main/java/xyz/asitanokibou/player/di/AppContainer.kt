@@ -21,8 +21,8 @@ import xyz.asitanokibou.player.progress.PlayProgressStore
 import xyz.asitanokibou.player.proxy.HlsChunkHandler
 import xyz.asitanokibou.player.proxy.HlsM3u8Handler
 import xyz.asitanokibou.player.proxy.HlsProxyHandler
+import xyz.asitanokibou.player.proxy.MediaLocator
 import xyz.asitanokibou.player.proxy.ProxyServer
-import xyz.asitanokibou.player.proxy.YunIndex
 import xyz.asitanokibou.player.watchlater.WatchLaterStore
 
 class AppContainer(context: Context) {
@@ -91,15 +91,20 @@ class AppContainer(context: Context) {
     private var activeProxyGraph: ProxyGraph? = null
 
     fun createProxyGraph(config: AppConfig): ProxyGraph {
-        val yunIndex = YunIndex(baiduYunClient, ttlMillis = config.cacheTtlSec * 1000L)
+        // 账号池定位器:首选账号用共享 client,其余账号按需建;列表每次定位重新读
+        val locator = MediaLocator(
+            defaultClient = baiduYunClient,
+            tokenProvider = { listOfNotNull(_token.value?.takeIf { it.isNotBlank() }) },
+            ttlMillis = config.cacheTtlSec * 1000L,
+        )
 
-        val m3u8Handler = HlsM3u8Handler(baiduYunClient, yunIndex)
-        val chunkHandler = HlsChunkHandler(baiduYunClient, yunIndex)
+        val m3u8Handler = HlsM3u8Handler(locator)
+        val chunkHandler = HlsChunkHandler(locator)
         // 闸门判定源注入代理图:代理是取流的唯一汇聚点,也是 UI 不存在时的兜底
         val handler = HlsProxyHandler(m3u8Handler, chunkHandler, networkGate = networkGate)
         val server = ProxyServer(handler, preferredPort = config.port)
         val port = server.start()
-        return ProxyGraph(server, yunIndex, port).also { activeProxyGraph = it }
+        return ProxyGraph(server, locator, port).also { activeProxyGraph = it }
     }
 
     /** 代理停止时解绑,避免设置页清到已废弃实例的缓存 */

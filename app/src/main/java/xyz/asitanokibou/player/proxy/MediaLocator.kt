@@ -76,6 +76,9 @@ class MediaLocator(
 
     /** 上一次 reconcile 时的首选账号,用来发现"首选换了"从而作废共享索引 */
     private var lastPreferredToken: String? = null
+
+    /** 上一次 reconcile 时的账号池,用来算"被删掉的是哪些" */
+    private var lastPool: List<String> = emptyList()
     private var reconciled = false
 
     /** 把代理请求路径转换为网盘路径:`/hls/<dir>/<file>` → `/apps/{app_name}/movies/<dir>/<file>` */
@@ -253,9 +256,10 @@ class MediaLocator(
             lastPreferredToken = preferred
             reconciled = true
         }
-        for (token in scopes.keys) {
+        for (token in lastPool) {
             if (token !in current) removeScope(token)
         }
+        lastPool = current
     }
 
     private fun removeScope(token: String) {

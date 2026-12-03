@@ -9,28 +9,33 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respondBytesWriter
 import io.ktor.server.response.respondText
 import io.ktor.utils.io.writeFully
-import xyz.asitanokibou.player.baidu.BaiduYunClient
 import xyz.asitanokibou.player.baidu.StreamProbe
-import xyz.asitanokibou.player.core.HlsPaths
 import xyz.asitanokibou.player.core.ProxyErrors
 
+/**
+ * 分片请求:凭证来自 URL 参数(由 [HlsM3u8Handler] 注入),只看点名的那个账号,
+ * 绝不跨账号探测 —— 探测已经在播放列表请求里做完,命中账号的目录缓存也已填好,
+ * 这里零额外 RTT。
+ */
 class HlsChunkHandler(
-    private val baidu: BaiduYunClient,
-    private val yunIndex: YunIndex,
+    private val locator: MediaLocator,
 ) {
-    @Suppress("UNUSED_PARAMETER") // 04 接线前先接住路由层下传的账号选择
-    suspend fun handle(call: ApplicationCall, requestPath: String, choice: AccountChoice) {
-        val yunPath = HlsPaths.toYunPath(requestPath)
+    suspend fun handle(
+        call: ApplicationCall,
+        requestPath: String,
+        choice: AccountChoice,
+    ) {
+        val yunPath = locator.toYunPath(requestPath)
         Log.i(TAG, "处理分片请求: $requestPath -> $yunPath")
 
-        val fsid = try {
-            yunIndex.fsid(yunPath)
+        val located = try {
+            locator.locate(yunPath, choice.token)
         } catch (e: Exception) {
-            Log.e(TAG, "分片请求预处理失败: $e")
+            Log.e(TAG, "分片请求预处理失败: ${e.javaClass.simpleName} $requestPath")
             call.respondText(ProxyErrors.messageFor(e), status = ProxyErrors.statusFor(e))
             return
         }
-        if (fsid == null) {
+        if (located == null) {
             Log.e(TAG, "未找到分片文件的fsid: $yunPath")
             call.respondText("File not found: $yunPath", status = HttpStatusCode.NotFound)
             return
@@ -43,7 +48,7 @@ class HlsChunkHandler(
             var bytes = 0L
             var firstByteMs = -1L
             try {
-                baidu.openDownloadStream(fsid, probe) { source ->
+                located.client.openDownloadStream(located.fsid, probe) { source ->
                     val buf = ByteArray(BUFFER_SIZE)
                     while (true) {
                         val n = source.readAvailable(buf, 0, buf.size)
