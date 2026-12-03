@@ -89,8 +89,9 @@ class BaiduYunClient(
      * 获取目录下的单批文件列表，支持分页参数。
      *
      * 调用方负责按需累加 start 并判断何时结束（如 `result.size < limit` 即为末页）。
-     * 注意：百度 API 的 `errno != 0` 会被吞为 `emptyList()`，与 [getFileListAll] 行为一致；
-     * 网络/HTTP 异常会直接抛出，由调用方处理。
+     * 注意：百度 API 的 `errno != 0` 会抛 [BaiduApiException]（带 errno），不会退化成空列表——
+     * 「这个账号上没有这个目录」与「上游故障」靠 errno 区分（见 [BaiduApiException.isNotFound]）；
+     * 网络/HTTP 异常同样直接抛出，由调用方处理。
      *
      * @param order 排序字段：`name` / `time` / `size`
      * @param desc 1 = 降序，0 = 升序
