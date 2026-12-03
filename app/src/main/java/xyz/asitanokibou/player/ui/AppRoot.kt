@@ -275,7 +275,7 @@ fun AppRoot(
                     is Screen.Settings -> {
                         Box(modifier = Modifier.fillMaxSize()) {
                             SettingsScreen(
-                                initialTokens = config.accessTokens.joinToString("\n"),
+                                initialAccounts = config.accessTokens,
                                 initialMovieApiBaseUrl = config.movieApiBaseUrl,
                                 initialBackgroundPlayback = config.backgroundPlayback,
                                 initialDoubleTapToSeek = config.doubleTapToSeek,

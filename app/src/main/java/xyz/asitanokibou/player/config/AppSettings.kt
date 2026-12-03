@@ -49,9 +49,12 @@ data class AppConfig(
         /**
          * 账号池文本 → 列表:**换行或逗号分隔**(兼容从 python `ACCESS_TOKENS` 逗号写法粘贴),
          * 去空项、去重保序;第一项即首选账号。
+         *
+         * 分号与全角逗号也算分隔符:中文输入法的智能标点会把 `,` 换成 `，`,
+         * 从聊天/文档粘来的列表经常是这个形状,按半角逗号切会整段成一个坏 token。
          */
         fun parseTokens(raw: String?): List<String> =
-            raw?.split('\n', ',')
+            raw?.split('\n', ',', '，', ';', '；')
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 ?.distinct()

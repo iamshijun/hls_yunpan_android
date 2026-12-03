@@ -1,15 +1,34 @@
 package xyz.asitanokibou.player.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -26,13 +45,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import xyz.asitanokibou.player.config.AppConfig
 
+/** 页面内的账号草稿:顺序即优先级,index 0 = 首选账号 */
+private data class AccountDraft(val id: Long, val token: String)
+
+/** 账号编辑弹框状态;replaceId == null 表示新增,非空表示替换该账号 */
+private data class AccountEditor(val replaceId: Long?, val text: String)
+
+/** token 很长,列表里只露头尾(能分辨是哪一个即可),原文在编辑弹框里看 */
+private fun maskToken(token: String): String =
+    if (token.length <= 12) token else token.take(6) + "••••••" + token.takeLast(4)
+
 @Composable
 internal fun SettingsScreen(
-    initialTokens: String,
+    initialAccounts: List<String>,
     initialMovieApiBaseUrl: String,
     initialBackgroundPlayback: Boolean,
     initialDoubleTapToSeek: Boolean,
@@ -55,7 +86,11 @@ internal fun SettingsScreen(
     ) -> Unit,
     onBack: () -> Unit,
 ) {
-    var tokens by remember { mutableStateOf(initialTokens) }
+    var accounts by remember {
+        mutableStateOf(initialAccounts.mapIndexed { index, token -> AccountDraft(index.toLong(), token) })
+    }
+    var nextAccountId by remember { mutableStateOf(initialAccounts.size.toLong()) }
+    var accountEditor by remember { mutableStateOf<AccountEditor?>(null) }
     var movieApiBaseUrl by remember { mutableStateOf(initialMovieApiBaseUrl) }
     var backgroundPlayback by remember { mutableStateOf(initialBackgroundPlayback) }
     var doubleTapToSeek by remember { mutableStateOf(initialDoubleTapToSeek) }
@@ -66,6 +101,31 @@ internal fun SettingsScreen(
     var confirmClearCaches by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    accountEditor?.let { editor ->
+        // 弹框确认:替换 → 就地展开,新增 → 追加到队尾(尾部 = 探测优先级最低)
+        AccountEditorDialog(
+            editor = editor,
+            accounts = accounts,
+            onTextChange = { accountEditor = editor.copy(text = it) },
+            onConfirm = { tokens ->
+                val replaceId = editor.replaceId
+                accounts = if (replaceId == null) {
+                    accounts + tokens.map { AccountDraft(nextAccountId++, it) }
+                } else {
+                    accounts.flatMap { account ->
+                        if (account.id != replaceId) {
+                            listOf(account)
+                        } else {
+                            tokens.map { AccountDraft(nextAccountId++, it) }
+                        }
+                    }
+                }
+                accountEditor = null
+            },
+            onDismiss = { accountEditor = null },
+        )
+    }
 
     if (confirmClearCaches) {
         AlertDialog(
@@ -111,19 +171,17 @@ internal fun SettingsScreen(
         ) {
             Text("设置", style = MaterialTheme.typography.titleLarge)
 
-            OutlinedTextField(
-                value = tokens,
-                onValueChange = { tokens = it },
-                label = { Text("百度网盘 access_token") },
-                supportingText = {
-                    Text(
-                        "一行一个,第一行为首选账号;播放按顺序探测,第一个找到影片的账号生效。" +
-                            "片库列表与下载固定使用首选账号。"
-                    )
+            AccountPoolSection(
+                accounts = accounts,
+                onAdd = { accountEditor = AccountEditor(replaceId = null, text = "") },
+                onEdit = { account -> accountEditor = AccountEditor(account.id, account.token) },
+                onMove = { index, delta ->
+                    val target = index + delta
+                    if (target in accounts.indices) {
+                        accounts = accounts.toMutableList().apply { add(target, removeAt(index)) }
+                    }
                 },
-                minLines = 3,
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth(),
+                onDelete = { account -> accounts = accounts.filterNot { it.id == account.id } },
             )
 
             OutlinedTextField(
@@ -296,7 +354,7 @@ internal fun SettingsScreen(
                 Button(
                     onClick = {
                         onSave(
-                            AppConfig.parseTokens(tokens),
+                            accounts.map { it.token },
                             movieApiBaseUrl.trim(),
                             backgroundPlayback,
                             doubleTapToSeek,
@@ -317,4 +375,224 @@ internal fun SettingsScreen(
             )
         }
     }
+}
+
+/**
+ * 账号池:一个卡片装全部账号,行内只露头尾 token 与序号(序号即探测优先级)。
+ * 点行 = 改这个账号(最常见操作);上移/下移/删除收进行尾菜单。
+ */
+@Composable
+private fun AccountPoolSection(
+    accounts: List<AccountDraft>,
+    onAdd: () -> Unit,
+    onEdit: (AccountDraft) -> Unit,
+    onMove: (index: Int, delta: Int) -> Unit,
+    onDelete: (AccountDraft) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (accounts.isEmpty()) "账号池" else "账号池 · ${accounts.size} 个",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                "第 1 个是首选账号，顺序即探测优先级：播放按顺序探测，第一个找得到这部片的账号生效；" +
+                    "片库列表与下载固定用首选账号。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Card(
+            shape = RoundedCornerShape(8.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (accounts.isEmpty()) {
+                    Text(
+                        "还没有账号。没有 access_token 时片库为空、无法播放与下载。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                    )
+                }
+                accounts.forEachIndexed { index, account ->
+                    if (index > 0) HorizontalDivider()
+                    AccountRow(
+                        position = index,
+                        account = account,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < accounts.lastIndex,
+                        onEdit = { onEdit(account) },
+                        onMoveUp = { onMove(index, -1) },
+                        onMoveDown = { onMove(index, 1) },
+                        onDelete = { onDelete(account) },
+                    )
+                }
+                HorizontalDivider()
+                TextButton(
+                    onClick = onAdd,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (accounts.isEmpty()) "添加账号" else "再添加一个账号")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountRow(
+    position: Int,
+    account: AccountDraft,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onEdit: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(
+                    if (position == 0) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "${position + 1}",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (position == 0) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        Text(
+            maskToken(account.token),
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+        )
+        if (position == 0) {
+            Text(
+                "首选",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        Box {
+            IconButton(onClick = { menuOpen = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = "账号操作")
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("编辑") },
+                    onClick = { menuOpen = false; onEdit() },
+                )
+                DropdownMenuItem(
+                    text = { Text("上移") },
+                    enabled = canMoveUp,
+                    onClick = { menuOpen = false; onMoveUp() },
+                )
+                DropdownMenuItem(
+                    text = { Text("下移") },
+                    enabled = canMoveDown,
+                    onClick = { menuOpen = false; onMoveDown() },
+                )
+                DropdownMenuItem(
+                    text = { Text("删除", color = MaterialTheme.colorScheme.error) },
+                    onClick = { menuOpen = false; onDelete() },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 账号输入弹框。粘贴是主要入口,所以一次粘贴多个(换行/逗号分隔)就地展开成多个账号;
+ * 与已有账号重复时直接报错而不是静默去重 —— 用户得知道少存了一个。
+ */
+@Composable
+private fun AccountEditorDialog(
+    editor: AccountEditor,
+    accounts: List<AccountDraft>,
+    onTextChange: (String) -> Unit,
+    onConfirm: (tokens: List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val incoming = AppConfig.parseTokens(editor.text)
+    val duplicated = incoming.filter { token ->
+        accounts.any { it.id != editor.replaceId && it.token == token }
+    }
+    val isEdit = editor.replaceId != null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isEdit) "编辑账号" else "添加账号") },
+        text = {
+            OutlinedTextField(
+                value = editor.text,
+                onValueChange = onTextChange,
+                label = { Text("access_token") },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                minLines = 2,
+                maxLines = 5,
+                isError = duplicated.isNotEmpty(),
+                supportingText = {
+                    Text(
+                        when {
+                            duplicated.size == 1 -> "这个账号已经在列表里了。"
+                            duplicated.size > 1 -> "其中 ${duplicated.size} 个账号已经在列表里了。"
+                            isEdit -> "改这里会覆盖当前账号的 token；粘贴多个会就地展开成多个账号。"
+                            else -> "可一次粘贴多个账号，换行或逗号分隔。"
+                        },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(incoming) },
+                enabled = incoming.isNotEmpty() && duplicated.isEmpty(),
+            ) { Text(if (isEdit) "保存" else "添加") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
