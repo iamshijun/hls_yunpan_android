@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ./gradlew :app:dependencies   # Inspect dependency tree
 ```
 
-Gradle wrapper is `8.6` (not 8.2 as the README claims — the README is stale on this point). There is no test suite.
+Gradle wrapper is `8.6`. There is no test suite.
 
 **JDK**: `assembleDebug` needs JDK 17. The machine's default `JAVA_HOME` is Oracle GraalVM 21, which makes `:app:compileDebugJavaWithJavac` fail in `JdkImageTransform` (`jlink` on `core-for-system-modules.jar`), so prefix builds with `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home`.
 
