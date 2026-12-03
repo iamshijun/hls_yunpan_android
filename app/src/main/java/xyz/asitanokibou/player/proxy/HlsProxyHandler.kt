@@ -26,15 +26,21 @@ class HlsProxyHandler(
             return
         }
         val requestPath = "$hlsRootPath/$path"
+        // 凭证只在路由层解析一次(契约唯一实现处):显式点名 → 只查那个账号;
+        // 不带参数 → 首选账号 / 跨账号探测。任意非空 token 都接受(本机单用户,无白名单)。
+        val choice = call.request.queryParameters[ACCESS_TOKEN_PARAM]
+            ?.takeIf { it.isNotBlank() }
+            ?.let { AccountChoice(it) }
+            ?: AccountChoice.Preferred
         when {
-            path.endsWith(".m3u8") -> m3u8Handler.handle(call, requestPath)
-            path.endsWith(".ts") -> chunkHandler.handle(call, requestPath)
+            path.endsWith(".m3u8") -> m3u8Handler.handle(call, requestPath, choice)
+            path.endsWith(".ts") -> chunkHandler.handle(call, requestPath, choice)
             else -> {
                 val accept = call.request.header(HttpHeaders.Accept) ?: ""
                 if (accept.contains("m3u8") || accept.contains("mpegurl")) {
-                    m3u8Handler.handle(call, requestPath)
+                    m3u8Handler.handle(call, requestPath, choice)
                 } else {
-                    chunkHandler.handle(call, requestPath)
+                    chunkHandler.handle(call, requestPath, choice)
                 }
             }
         }
@@ -42,6 +48,9 @@ class HlsProxyHandler(
 
     companion object {
         private const val TAG = "HlsProxyHandler"
+
+        /** 凭证载体:注入进返回的 m3u8,由播放器带回来。日志只打不含 query 的 path */
+        const val ACCESS_TOKEN_PARAM = "access_token"
 
         /** 兜底拦截的响应正文。代理是本 App 唯一的 403 来源(百度侧错误一律转 502/500),
          *  所以调用方靠状态码就能确认是闸门拦的;ExoPlayer 不把正文带给上层,故正文只给人看。 */

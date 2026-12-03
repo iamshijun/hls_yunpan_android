@@ -18,7 +18,8 @@ class HlsChunkHandler(
     private val baidu: BaiduYunClient,
     private val yunIndex: YunIndex,
 ) {
-    suspend fun handle(call: ApplicationCall, requestPath: String) {
+    @Suppress("UNUSED_PARAMETER") // 04 接线前先接住路由层下传的账号选择
+    suspend fun handle(call: ApplicationCall, requestPath: String, choice: AccountChoice) {
         val yunPath = HlsPaths.toYunPath(requestPath)
         Log.i(TAG, "处理分片请求: $requestPath -> $yunPath")
 
