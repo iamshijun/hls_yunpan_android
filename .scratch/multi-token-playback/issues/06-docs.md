@@ -1,6 +1,6 @@
 # 06 — 文档(ADR 0003 + 词汇表 + CLAUDE.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 **Remote:** https://github.com/iamshijun/hls_yunpan_android/issues/8
 **Type:** task
 **Blocked by:** 01, 02, 03, 04, 05
@@ -49,3 +49,12 @@
 - GLOSSARY 五个词条落齐;CLAUDE.md 两处更新。
 
 ## Comments
+
+**已完成**(master,commit `2f5ef47`)
+
+- 新增 `docs/adr/0003-multi-token-playback.md`:决策表(1–10)、载体与深模块理由
+  (按第一性重推后的版本,**不是** python 的理由照抄)、代价与边界、明确排除项。
+- `GLOSSARY.md`:账号池 / 首选账号 / 探测 / 命中 / 绑定账号 五个词条。
+- `CLAUDE.md`:proxy 行补「fsid 索引与直链缓存按账号作用域隔离、凭证来自 URL 参数、
+  首选不注入」;Gotchas 补账号池动态生效、删除即关 client、列表顺序即优先级、
+  片库列表与下载只认首选账号。

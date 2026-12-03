@@ -1,6 +1,6 @@
 # 02 — MediaLocator(账号池深模块)
 
-**Status:** ready-for-agent
+**Status:** resolved
 **Remote:** https://github.com/iamshijun/hls_yunpan_android/issues/4
 **Type:** task
 **Blocked by:** 01
@@ -53,3 +53,23 @@ handler 看不到这些细节。这一步做完应用行为与现在完全一致
 - `./gradlew assembleDebug` 通过。
 
 ## Comments
+
+**已完成**(master,commit `7900805`)
+
+- 新增 `proxy/MediaLocator.kt`:`AccountChoice`(null = 首选)、`Located(account, fsid, client)`、
+  `LocateOutcome.Found / NotFound / UpstreamError`;三个入口 —— `locate(path, choice, attempt)`
+  (搜索闭环)、`locate(path)`(只解析 fsid 的搜索式)、`locate(path, token)`(点名式)。
+- 失败分类:`−6` → 冷却 600s(**不**记上游错误);`−9/−12` → 换下一个账号;其它/超时 → 冷却 60s
+  并记上游错误;全未命中按 `有上游错误 ? 502 : 404`。冷却表全局一张、单调时钟,日志只打
+  账号序号与 path。
+- 有界映射 `token → (BaiduYunClient, YunIndex)`:首选复用共享 client;`reconcile()` 在每次
+  定位入口对齐账号池 —— 首选变了作废共享索引,被删 token 关闭 client 并作废 index/冷却。
+- `proxy/YunIndex.kt`:负向标记 `attemptedDirs`(60s、上限 128、超限逐最旧);`−9/−12` → null
+  并标记;其它异常(含 −6)照抛;`clearCache()` 一并清负向标记。
+
+**偏离(有意)**
+
+- 票里写 `YunIndex(…, hlsRootPath)`;实际把路径映射上收到 `HlsPaths.toYunPath()`(唯一实现),
+  `YunIndex` 只吃已映射的网盘路径 —— 账号池不该拥有路径约定。
+- `reconcile()` 的删除判定是 **上一次池 − 当前池**,而不是「不在当前池就删」:后者会让
+  「删掉的账号还在播」时每个分片请求都重建一次 OkHttp client(连接池/线程池抖动)。

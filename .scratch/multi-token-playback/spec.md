@@ -1,6 +1,6 @@
 # 多账号 token 池播放(播放链路跨账号探测)
 
-**Status:** ready-for-agent(方案已定稿,未开工)
+**Status:** resolved(6 张票全部实现,代码在 master)
 **Remote:** https://github.com/iamshijun/hls_yunpan_android/issues/2
 **Origin:** 用户需求 —— 参照同目录 python 项目 `hls_yunpan` 的最近提交(`4af2ad1`/`f56b0ca`/`e94530c`,
 即 ADR 0001 + ADR 0002):支持配置多个 access_token,播放时按顺序轮询,第一个找到该影片的账号
@@ -185,3 +185,13 @@ choices 为空(全冷却) → 走首选账号的单账号路径(不 404)
 - 自动化测试(仓库无测试源集,沿用既有约定)。
 
 ## Comments
+
+## Comments
+
+**已完成**(2026-08):票 01–06 依次落地,每步 `./gradlew assembleDebug` 通过(本机需
+`JAVA_HOME=jdk-17`)。代码提交:`fbe7c14`(errno 模型)、`7900805`(MediaLocator)、
+`4f2321b`(注入 + 路由层凭证)、`dcc054e`(handler 接线)、`d08306f`(多 token 设置 + UI)、
+`2f5ef47`(ADR 0003 + 词汇表 + CLAUDE.md)。
+
+**未做**:真机验证(本机无 `adb`)。验收 1–6 里的 2/3/4/5 需要在设备上按 spec 的
+logcat tag 复核;1/6 是「与改动前逐字节一致 / 行为不变」类断言,已按代码路径保证。

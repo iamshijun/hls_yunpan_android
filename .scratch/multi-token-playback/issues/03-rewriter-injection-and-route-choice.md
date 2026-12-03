@@ -1,6 +1,6 @@
 # 03 — m3u8 注入 + 路由层凭证解析
 
-**Status:** ready-for-agent
+**Status:** resolved
 **Remote:** https://github.com/iamshijun/hls_yunpan_android/issues/5
 **Type:** task
 **Blocked by:** —
@@ -39,3 +39,17 @@ query 解析。本步做完行为仍与现在一致(还没有 handler 消费注�
 - `./gradlew assembleDebug` 通过。
 
 ## Comments
+
+**已完成**(master,commit `4f2321b`)
+
+- `proxy/M3u8Rewriter.kt`:`rewrite(content, basePath, token: String? = null)`。
+  `token == null` 走原路径(**输出逐字节不变**,原实现原样搬进 `rewriteRelative`);
+  非空时在既有「相对 → 根相对」改写之后给相对分片行与 `URI="…"` 属性值追加
+  `?access_token=<urlenc>`,绝对 `http(s)` 与其它 `#` 行、空行不动。
+- `proxy/HlsProxyHandler.kt`:分发前解析一次 `access_token` → `AccountChoice`(空/缺失 = 首选),
+  下传两个 handler;无白名单;日志仍只打不含 query 的 path。
+
+**偏离(有意)**
+
+- 票说「`handle(call, path, choice)` 签名在 04 改」;实际本步就把签名改到位(两个 handler
+  先接住参数、`@Suppress` 不消费),省掉一次「先加默认参数再删」的来回。

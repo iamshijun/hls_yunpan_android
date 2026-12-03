@@ -1,6 +1,6 @@
 # 05 — 设置多 token + 容器生命周期 + UI
 
-**Status:** ready-for-agent
+**Status:** resolved
 **Remote:** https://github.com/iamshijun/hls_yunpan_android/issues/7
 **Type:** task
 **Blocked by:** 02
@@ -58,3 +58,23 @@
 - `./gradlew assembleDebug` 通过。
 
 ## Comments
+
+**已完成**(master,commit `d08306f`)
+
+- `config/AppSettings.kt`:`AppConfig.accessToken` → `accessTokens: List<String>`;新键
+  `access_tokens`(换行或逗号分隔、去空、去重保序),读不到回落旧键 `access_token`;
+  `update()` 写新键 + `remove(KEY_TOKEN)`(单一来源);新增 `setAccessTokens()`。
+- `di/AppContainer.kt`:`_tokens: StateFlow<List<String>>`;共享实例改名 `preferredClient`
+  (约束写进名字,`MovieRepository` / `DownloadManager` 消费);locator 的
+  `tokenProvider = { _tokens.value }`。
+- `ui/SettingsScreen.kt` 多行输入 + 说明文案,`onSave` 改传 `List<String>`;
+  `ui/AppRoot.kt` `hasToken` / `initialTokens` 跟着改。`service/PlaybackService.kt` 更新类注释。
+
+**偏离(有意)**
+
+- 拆 token 文本的实现唯一化为 `AppConfig.parseTokens()`,UI 与 DataStore 共用一份,
+  而不是编辑框和设置读取各写一套切分。
+- 删掉无人调用的 `AppSettings.setAccessToken()`(新键只经 `update()` / `setAccessTokens()`
+  写入,保留旧单值写入口会重新制造双源)。
+
+**未做**:真机验证(本机没有 `adb`)。验收 1/5/6 需设备复核。

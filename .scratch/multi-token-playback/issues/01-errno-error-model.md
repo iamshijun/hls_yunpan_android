@@ -1,6 +1,6 @@
 # 01 — 错误模型 errno 化(纯重构,行为不变)
 
-**Status:** ready-for-agent
+**Status:** resolved
 **Remote:** https://github.com/iamshijun/hls_yunpan_android/issues/3
 **Type:** task
 **Blocked by:** —
@@ -36,3 +36,16 @@
 - `./gradlew assembleDebug` 通过。
 
 ## Comments
+
+**已完成**(master,commit `fbe7c14`)
+
+- `baidu/BaiduApiException.kt`:`open class BaiduApiException(message, val errno: Int? = null)` +
+  `isTokenInvalid`(errno −6)/ `isNotFound`(errno ∈ {−9, −12});新增
+  `MissingTokenException : BaiduApiException`(errno 为 null)。
+- `baidu/BaiduYunClient.kt`:`getFileList` / `fetchDownloadUrls` / `rename` / `deleteFiles`
+  四处 `errno != 0` 都带上 `resp.errno`;`requireToken()` 改抛 `MissingTokenException`。
+- `core/ProxyErrors.kt`:改按类型匹配,`MissingTokenException` → 401 +「请先在设置中填写
+  access_token」,`BaiduApiException` → 502;文案与状态码不变。
+
+行为与改动前一致。构建需 `JAVA_HOME=jdk-17`(本机默认 GraalVM 21 会让
+`JdkImageTransform` 失败)。

@@ -1,6 +1,6 @@
 # 04 — 两个 handler 接线(探测闭环 + 点名分片)
 
-**Status:** ready-for-agent
+**Status:** resolved
 **Remote:** https://github.com/iamshijun/hls_yunpan_android/issues/6
 **Type:** task
 **Blocked by:** 02, 03
@@ -45,3 +45,17 @@
 - `./gradlew assembleDebug` 通过。
 
 ## Comments
+
+**已完成**(master,commit `dcc054e`)
+
+- `proxy/HlsM3u8Handler.kt`:走 `locator.locate(yunPath, choice) { client.downloadBytes(fsid) }`
+  —— 命中判据是「fsid + 播放列表下载成功」。命中账号非首选 → 注入 token + `Cache-Control:
+  private, no-store`;首选胜出 → 不注入、响应头与改动前一致;全未命中 → 有过上游错误 502、
+  否则 404。
+- `proxy/HlsChunkHandler.kt`:`locator.locate(yunPath, choice.token)` 点名式,只查那个账号;
+  流式转发/计时/日志结构不变。
+- `di/ProxyGraph.kt`:改持 `MediaLocator`;`stop()` 顺带 `locator.close()`;`clearCaches()`
+  清所有作用域。`di/AppContainer.kt` 用 locator 组装两个 handler。
+
+**未做**:真机验证(本机没有 `adb`)。验收 2/3/4 需设备复核 —— 命中第 2 个账号的日志、
+首选失效 10 分钟不重复撞、全无 404 / 全超时 502。
