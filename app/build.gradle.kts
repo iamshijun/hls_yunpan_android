@@ -50,7 +50,7 @@ android {
         minSdk = 30
         targetSdk = 34
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.3.0"
 
         // 百度网盘开放平台注册的应用名，决定网盘媒体根目录 /apps/<app_name>/movies
         buildConfigField("String", "BAIDU_APP_NAME", "\"asitanokibou\"")
