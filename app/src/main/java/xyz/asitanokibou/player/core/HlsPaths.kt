@@ -15,4 +15,8 @@ object HlsPaths {
 
     fun toRelativePath(absolutePath: String): String =
         absolutePath.removePrefix("$BAIDU_MEDIA_ROOT/").trim('/')
+
+    /** 代理请求路径 → 网盘路径:`/hls/<dir>/<file>` → `/apps/{app_name}/movies/<dir>/<file>` */
+    fun toYunPath(requestPath: String): String =
+        BAIDU_MEDIA_ROOT + requestPath.removePrefix(PROXY_ROOT_PATH)
 }

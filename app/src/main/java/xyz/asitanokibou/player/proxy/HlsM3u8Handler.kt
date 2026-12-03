@@ -8,6 +8,7 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import xyz.asitanokibou.player.baidu.BaiduYunClient
+import xyz.asitanokibou.player.core.HlsPaths
 import xyz.asitanokibou.player.core.ProxyErrors
 
 class HlsM3u8Handler(
@@ -16,7 +17,7 @@ class HlsM3u8Handler(
 ) {
     suspend fun handle(call: ApplicationCall, requestPath: String) {
         try {
-            val yunPath = yunIndex.toYunPath(requestPath)
+            val yunPath = HlsPaths.toYunPath(requestPath)
             Log.i(TAG, "处理m3u8请求: $requestPath -> $yunPath")
 
             val fsid = yunIndex.fsid(yunPath)

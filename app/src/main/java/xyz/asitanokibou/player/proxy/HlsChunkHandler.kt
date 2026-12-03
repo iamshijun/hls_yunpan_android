@@ -11,6 +11,7 @@ import io.ktor.server.response.respondText
 import io.ktor.utils.io.writeFully
 import xyz.asitanokibou.player.baidu.BaiduYunClient
 import xyz.asitanokibou.player.baidu.StreamProbe
+import xyz.asitanokibou.player.core.HlsPaths
 import xyz.asitanokibou.player.core.ProxyErrors
 
 class HlsChunkHandler(
@@ -18,7 +19,7 @@ class HlsChunkHandler(
     private val yunIndex: YunIndex,
 ) {
     suspend fun handle(call: ApplicationCall, requestPath: String) {
-        val yunPath = yunIndex.toYunPath(requestPath)
+        val yunPath = HlsPaths.toYunPath(requestPath)
         Log.i(TAG, "处理分片请求: $requestPath -> $yunPath")
 
         val fsid = try {

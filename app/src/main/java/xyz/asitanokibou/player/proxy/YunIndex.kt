@@ -1,42 +1,35 @@
 package xyz.asitanokibou.player.proxy
 
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import xyz.asitanokibou.player.baidu.BaiduApiException
 import xyz.asitanokibou.player.baidu.BaiduYunClient
-import xyz.asitanokibou.player.core.HlsPaths
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Yun index:把 HLS 请求路径解析为百度网盘 fsid 的唯一入口(深模块)。
+ * Yun index:把网盘路径解析为 fsid。[MediaLocator] 的内部零件,**每账号一个**实例
+ * —— fsid 是账号私有的,跨账号复用会配错文件。
  *
- * 内部封装了原先分散在三个浅模块里的逻辑,调用方(m3u8 / 分片 handler)
- * 只看到一次 resolve 动作:
- * - 路径映射:`/hls/<dir>/<file>` → `/apps/{app_name}/movies/<dir>/<file>`
  * - 目录文件列表加载 + fsid 缓存(条目级 TTL)
  * - 每目录互斥,避免并发重复加载同一目录
+ * - 负向标记:目录「确定没有」后 60s 内不再重复列举(上限 128 条,超限逐最旧)
  *
- * 解析策略统一为惰性:缓存未命中(无记录或已过期)时才加载所属目录后重试,
- * 消除了 m3u8 handler 无条件重载与分片 handler 惰性回退之间的不一致。
+ * 失败语义:「确定没有」(-9/-12)吞成 null 并打负向标记;其它异常(含 -6 凭证失效)
+ * 原样抛出,由 [MediaLocator] 分类成冷却 / 上游故障。
  */
 class YunIndex(
     private val baidu: BaiduYunClient,
     private val ttlMillis: Long = DEFAULT_TTL_MILLIS,
-    private val hlsRootPath: String = HlsPaths.PROXY_ROOT_PATH,
 ) {
     private data class Entry(val fsid: Long, val timestamp: Long)
 
     private val fsidCache = ConcurrentHashMap<String, Entry>()
     private val dirLocks = ConcurrentHashMap<String, Mutex>()
 
-    /** 把代理请求路径转换为网盘路径:`/hls/<dir>/<file>` → `/apps/${app_name}/movies/<dir>/<file>` */
-    fun toYunPath(requestPath: String): String {
-        var p = requestPath
-        if (p.startsWith(hlsRootPath)) {
-            p = p.substring(hlsRootPath.length)
-        }
-        return HlsPaths.BAIDU_MEDIA_ROOT + p
-    }
+    /** 目录 → 判定「确定没有」的时刻(单调时钟) */
+    private val attemptedDirs = ConcurrentHashMap<String, Long>()
 
     /**
      * 解析 [yunPath] 的 fsid:缓存命中直接返回;未命中/过期时加载所属目录后重试,
@@ -44,17 +37,27 @@ class YunIndex(
      */
     suspend fun fsid(yunPath: String): Long? {
         cached(yunPath)?.let { return it }
-        loadDirectory(dirName(yunPath))
+        val dir = dirName(yunPath)
+        if (recentlyAttempted(dir)) return null
+        try {
+            loadDirectory(dir)
+        } catch (e: BaiduApiException) {
+            if (!e.isNotFound) throw e
+            markAttempted(dir)
+            Log.i(TAG, "目录确定没有,标记已试过 ${NEGATIVE_WINDOW_MS / 1000}s: $dir (errno=${e.errno})")
+            return null
+        }
         return cached(yunPath)
     }
 
     /**
-     * 清空内存中的 fsid 缓存:下次 [fsid] 调用按需重新拉取所属目录。
+     * 清空内存中的 fsid 缓存与负向标记:下次 [fsid] 调用按需重新拉取所属目录。
      * 目录锁([dirLocks])保留——它只做并发串行化,与缓存内容无关。
      */
     fun clearCache() {
         val size = fsidCache.size
         fsidCache.clear()
+        attemptedDirs.clear()
         Log.i(TAG, "已清除 fsid 缓存，共 $size 项")
     }
 
@@ -91,8 +94,34 @@ class YunIndex(
         }
     }
 
+    /** 负向标记:窗口内直接判「没有」,不再列目录 */
+    private fun recentlyAttempted(dir: String): Boolean {
+        val at = attemptedDirs[dir] ?: return false
+        if (SystemClock.elapsedRealtime() - at < NEGATIVE_WINDOW_MS) return true
+        attemptedDirs.remove(dir, at)
+        return false
+    }
+
+    private fun markAttempted(dir: String) {
+        val now = SystemClock.elapsedRealtime()
+        attemptedDirs.entries.removeAll { now - it.value >= NEGATIVE_WINDOW_MS }
+        attemptedDirs[dir] = now
+        if (attemptedDirs.size > NEGATIVE_MAX) {
+            attemptedDirs.entries
+                .sortedBy { it.value }
+                .take(attemptedDirs.size - NEGATIVE_MAX)
+                .forEach { attemptedDirs.remove(it.key, it.value) }
+        }
+    }
+
     companion object {
         private const val TAG = "YunIndex"
         private const val DEFAULT_TTL_MILLIS = 60 * 60 * 1000L
+
+        /** 负向标记窗口:目录「没有」的判定 60s 内有效 */
+        private const val NEGATIVE_WINDOW_MS = 60_000L
+
+        /** 负向标记上限:超限按时刻从旧到新逐出 */
+        private const val NEGATIVE_MAX = 128
     }
 }
