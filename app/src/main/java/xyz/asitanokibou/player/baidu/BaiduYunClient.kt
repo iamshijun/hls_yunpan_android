@@ -117,7 +117,7 @@ class BaiduYunClient(
         val resp = json.decodeFromString<FileListResponse>(text)
         if (resp.errno != 0) {
             Log.e(TAG, "获取文件列表失败: errno=${resp.errno} ${resp.errmsg}")
-            throw BaiduApiException("获取文件列表失败: errno=${resp.errno} ${resp.errmsg}")
+            throw BaiduApiException("获取文件列表失败: errno=${resp.errno} ${resp.errmsg}", resp.errno)
         }
         return resp.list
     }
@@ -140,7 +140,7 @@ class BaiduYunClient(
 
         val resp = json.decodeFromString<FileMetasResponse>(text)
         if (resp.errno != 0) {
-            throw BaiduApiException("获取下载链接失败: errno=${resp.errno} ${resp.errmsg}")
+            throw BaiduApiException("获取下载链接失败: errno=${resp.errno} ${resp.errmsg}", resp.errno)
         }
         Log.d(
             TAG,
@@ -256,7 +256,7 @@ class BaiduYunClient(
         val resp = json.decodeFromString<FileManagerResponse>(text)
         if (resp.errno != 0) {
             Log.e(TAG, "移动失败: errno=${resp.errno} ${resp.errmsg}")
-            throw BaiduApiException("移动失败: errno=${resp.errno} ${resp.errmsg}")
+            throw BaiduApiException("移动失败: errno=${resp.errno} ${resp.errmsg}", resp.errno)
         }
         val failed = resp.info.filter { it.errno != 0 }
         if (failed.isNotEmpty()) {
@@ -292,7 +292,7 @@ class BaiduYunClient(
         val resp = json.decodeFromString<FileManagerResponse>(text)
         if (resp.errno != 0) {
             Log.e(TAG, "删除失败: errno=${resp.errno} ${resp.errmsg}")
-            throw BaiduApiException("删除失败: errno=${resp.errno} ${resp.errmsg}")
+            throw BaiduApiException("删除失败: errno=${resp.errno} ${resp.errmsg}", resp.errno)
         }
         val failed = resp.info.filter { it.errno != 0 }
         if (failed.isNotEmpty()) {
@@ -309,7 +309,7 @@ class BaiduYunClient(
 
     private fun requireToken(): String =
         tokenProvider()?.takeIf { it.isNotBlank() }
-            ?: throw BaiduApiException("未配置 access_token")
+            ?: throw MissingTokenException()
 
 
     @Serializable
