@@ -87,6 +87,11 @@ internal fun HomeScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
+    /**
+     * 首选账号上删除成功后的回调(番号 + 其它账号的失败提示)。本页随即关闭、Snackbar 活不过去,
+     * 而列表正是用户落地的页、也是这一项残留的地方。
+     */
+    onDeleted: (fanCode: String, notice: String?) -> Unit = { _, _ -> },
     /** 点击详情卡里的演员名:通过「从网页浏览影片」入口打开该演员的影片列表 */
     onOpenCastWeb: (String) -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
@@ -164,10 +169,10 @@ internal fun HomeScreen(
         "$fanCode ${detail?.title}"
     }
 
-    // 删除：与列表页同一条链路（确认框 -> 网盘删除 -> 同步删影片服务端记录）
+    // 删除：与列表页同一条链路（确认框 -> 网盘删除，删遍所有账号 -> 同步删影片服务端记录）
     var pendingDelete by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    var deleteError by remember { mutableStateOf<String?>(null) }
+    var deleteNotice by remember { mutableStateOf<String?>(null) }
     // 封面大图查看浮层:非空时整屏显示该 URL
     var coverViewerUrl by remember { mutableStateOf<String?>(null) }
     // 移动数据下未放行时待确认的动作(存番号而非 Bool:路径/任务变了就不该弹旧框)
@@ -202,21 +207,28 @@ internal fun HomeScreen(
         val code = fanCode ?: return
         val repo = movieRepository ?: return
         deleting = true
-        deleteError = null
+        deleteNotice = null
         scope.launch {
             try {
-                // 与列表删除一致:网盘删除成功后再同步删影片服务端记录(失败静默,不影响结果)
-                repo.deleteDirectory(code)
-                repo.deleteRemoteInfo(code)
-                // 删除即从稍后再看清掉,避免僵尸条目(失败静默)
-                watchLaterStore?.let { runCatching { it.remove(code) } }
-                playProgressStore?.let { runCatching { it.remove(code) } }
+                // 与列表删除一致:网盘侧对每个账号都删一遍(播放才是「命中第一个就停」)
+                val outcome = repo.deleteEverywhere(code)
+                if (outcome.preferredDeleted) {
+                    // 首选账号上已删掉,同步删影片服务端记录(失败静默,不影响结果)
+                    repo.deleteRemoteInfo(code)
+                    // 删除即从稍后再看/观看进度里清掉,避免僵尸条目(失败静默)
+                    watchLaterStore?.let { runCatching { it.remove(code) } }
+                    playProgressStore?.let { runCatching { it.remove(code) } }
+                    // 其它账号的失败提示 + 列表里的残留条目带回列表页:本页接下来就关了
+                    onDeleted(code, outcome.notice)
+                } else {
+                    deleteNotice = outcome.notice
+                }
                 deleting = false
-                // 删除成功后离开播放页(视频已不存在,停留无意义)
-                onBack()
+                // 首选账号上已不存在,停留无意义;没删掉则留在本页看错误提示
+                if (outcome.preferredDeleted) onBack()
             } catch (e: Exception) {
                 deleting = false
-                deleteError = e.message ?: e::class.java.simpleName
+                deleteNotice = "删除失败：" + (e.message ?: e::class.java.simpleName)
             }
         }
     }
@@ -262,10 +274,10 @@ internal fun HomeScreen(
 
     // 删除/下载等页内错误提示统一走 Snackbar(菜单里没有放错误文案的地方)
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(deleteError) {
-        deleteError?.let {
-            snackbarHostState.showSnackbar("删除失败：$it")
-            deleteError = null
+    LaunchedEffect(deleteNotice) {
+        deleteNotice?.let {
+            snackbarHostState.showSnackbar(it)
+            deleteNotice = null
         }
     }
     LaunchedEffect(downloadError) {

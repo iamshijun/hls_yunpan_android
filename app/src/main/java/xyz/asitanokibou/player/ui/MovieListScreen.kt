@@ -80,11 +80,11 @@ internal fun MovieListScreen(
     // 滑动露出模式下当前展开删除按钮的条目 fsId，互斥展开
     var revealedFsId by remember { mutableStateOf<Long?>(null) }
 
-    // 删除失败提示：仅提示，列表保持不动
-    LaunchedEffect(state.deleteError) {
-        state.deleteError?.let {
-            snackbarHostState.showSnackbar("删除失败：$it")
-            state.clearDeleteError()
+    // 删除提示：跨账号汇总（可能只是「部分账号失败」），列表是否变动由状态层决定
+    LaunchedEffect(state.deleteNotice) {
+        state.deleteNotice?.let {
+            snackbarHostState.showSnackbar(it)
+            state.clearDeleteNotice()
         }
     }
 
@@ -348,7 +348,7 @@ private fun SwipeRevealDeleteBox(
     }
 }
 
-/** 删除确认框：确认后调网盘接口，取消则什么都不做（列表页/播放页共用） */
+/** 删除确认框：确认后调网盘接口（删遍所有账号），取消则什么都不做（列表页/播放页共用） */
 @Composable
 internal fun DeleteConfirmDialog(
     fanCode: String,
@@ -358,7 +358,7 @@ internal fun DeleteConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("删除") },
-        text = { Text("确定删除「$fanCode」吗？") },
+        text = { Text("确定删除「$fanCode」吗？账号池里每个账号上的这一部都会被删除。") },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text("删除", color = MaterialTheme.colorScheme.error)

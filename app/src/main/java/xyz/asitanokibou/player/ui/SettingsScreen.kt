@@ -397,7 +397,7 @@ private fun AccountPoolSection(
             )
             Text(
                 "第 1 个是首选账号，顺序即探测优先级：播放按顺序探测，第一个找得到这部片的账号生效；" +
-                    "片库列表与下载固定用首选账号。",
+                    "片库列表与下载固定用首选账号；删除会把每个账号上的这一部都删掉。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

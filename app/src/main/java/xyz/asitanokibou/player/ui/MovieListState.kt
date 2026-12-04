@@ -45,8 +45,8 @@ class MovieListState(
     /** 正在删除的目录 fsId（用于 UI 显示 loading）；null 表示无删除进行中 */
     var deleting by mutableStateOf<Long?>(null)
         private set
-    /** 最近一次删除失败的原因，UI 消费后调用 [clearDeleteError] 清除 */
-    var deleteError by mutableStateOf<String?>(null)
+    /** 最近一次删除的提示（跨账号汇总，自足的一句话），UI 消费后调用 [clearDeleteNotice] 清除 */
+    var deleteNotice by mutableStateOf<String?>(null)
         private set
 
     private var page = 1
@@ -140,31 +140,46 @@ class MovieListState(
         loadFirstPage()
     }
 
-    fun clearDeleteError() {
-        deleteError = null
+    /**
+     * 播放页删除成功后同步列表(那边不经过本状态):去掉这一项并按已加载页重拉,
+     * 分页偏移才不会错位;其它账号的失败提示也在列表页展示(播放页随即关闭,Snackbar 活不过去)。
+     */
+    fun onDeletedElsewhere(fanCode: String, notice: String?) {
+        deleteNotice = notice
+        items = items.filterNot { it.fanCode == fanCode }
+        scope.launch { runCatching { reloadLoadedPages() } }
+    }
+
+    fun clearDeleteNotice() {
+        deleteNotice = null
     }
 
     /**
-     * 删除一个目录：先调网盘接口（失败仅记录 [deleteError]），成功后同步删除影片服务端记录，
-     * 再从列表移除并重拉已加载页。影片服务未配置/删除失败不影响网盘删除结果。
-     * [onDone] 在接口返回后回调（true=成功），供 UI 做收尾。
+     * 删除一个目录：网盘侧对**账号池里每个账号**都删一遍（与播放的「命中第一个就停」不同），
+     * 失败的账号汇总到 [deleteNotice]；首选账号删掉后才同步删影片服务端记录、从列表移除并重拉已加载页。
+     * 条目去留只看首选账号：列表就是它的视图，别的账号删失败只提示。
+     * [onDone] 在接口返回后回调（true=首选账号上已删掉），供 UI 做收尾。
      */
     fun delete(item: MovieListItem, onDone: (Boolean) -> Unit = {}) {
         if (deleting != null) return
         deleting = item.dir.fsId
-        deleteError = null
+        deleteNotice = null
         scope.launch {
             try {
-                repository.deleteDirectory(item.fanCode)
-                // 网盘删除成功后,同步删除影片服务端记录(未配置/失败静默,不阻塞列表)
-                repository.deleteRemoteInfo(item.fanCode)
-                // 删除即从稍后再看清掉,避免僵尸条目(失败静默,不影响删除结果)
-                runCatching { watchLaterStore?.remove(item.fanCode) }
-                items = items.filterNot { it.dir.fsId == item.dir.fsId }
-                reloadLoadedPages()
-                onDone(true)
+                val outcome = repository.deleteEverywhere(item.fanCode)
+                deleteNotice = outcome.notice
+                if (outcome.preferredDeleted) {
+                    // 网盘删除成功后,同步删除影片服务端记录(未配置/失败静默,不阻塞列表)
+                    repository.deleteRemoteInfo(item.fanCode)
+                    // 删除即从稍后再看清掉,避免僵尸条目(失败静默,不影响删除结果)
+                    runCatching { watchLaterStore?.remove(item.fanCode) }
+                    items = items.filterNot { it.dir.fsId == item.dir.fsId }
+                    // 删除已经成功了；重拉失败只影响列表新鲜度，不该报成删除失败
+                    runCatching { reloadLoadedPages() }
+                }
+                onDone(outcome.preferredDeleted)
             } catch (e: Exception) {
-                deleteError = e.message ?: e::class.java.simpleName
+                deleteNotice = "删除失败：" + (e.message ?: e::class.java.simpleName)
                 onDone(false)
             } finally {
                 deleting = null

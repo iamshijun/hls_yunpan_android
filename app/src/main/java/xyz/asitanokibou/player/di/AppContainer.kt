@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import xyz.asitanokibou.player.baidu.AccountClients
 import xyz.asitanokibou.player.baidu.BaiduYunClient
 import xyz.asitanokibou.player.config.AppConfig
 import xyz.asitanokibou.player.config.AppSettings
@@ -57,8 +58,15 @@ class AppContainer(context: Context) {
     /** 后台播放开关的实时值;UI 与 PlaybackService 读取,改设置立即生效 */
     val backgroundPlayback: StateFlow<Boolean> = _backgroundPlayback
 
-    /** 影片库统一接缝:列表分页 + 单部详情都经过这里 */
-    val movieRepository: MovieRepository = MovieRepository(preferredClient, movieInfoClient)
+    /**
+     * 账号池 → 客户端(有序,第 1 个 = 首选账号)。只给「不在播放时也要对每个账号做一遍」的
+     * 操作(目前只有删除)用;播放链路的账号作用域仍在 `MediaLocator` 里。
+     */
+    private val accountClients: AccountClients =
+        AccountClients(sharedClient = preferredClient, tokenProvider = { _tokens.value })
+
+    /** 影片库统一接缝:列表分页 + 单部详情 + 跨账号删除都经过这里 */
+    val movieRepository: MovieRepository = MovieRepository(preferredClient, accountClients, movieInfoClient)
 
     /** 下载调度器:最多同时下载 MAX_CONCURRENT 个 + 分片粒度续传(逻辑独立于任何 Service,Service 只是前台宿主) */
     val downloadManager: DownloadManager =

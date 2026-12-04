@@ -164,6 +164,8 @@ fun AppRoot(
                     onBack = { exitPlay() },
                     onOpenSettings = { nav.push(Screen.Settings) },
                     onOpenDownloads = { nav.push(Screen.DownloadManager) },
+                    // 首选账号删除成功后同步列表:去掉残留条目、带回其它账号的失败提示
+                    onDeleted = { code, notice -> movieListState?.onDeletedElsewhere(code, notice) },
                     // 详情卡里的演员名:走与「从网页浏览影片」同一个入口,只多带一个 ?cast= 参数
                     onOpenCastWeb = { cast ->
                         openMovieWeb(MovieWebUrls.castFilter(config.movieApiBaseUrl, cast))

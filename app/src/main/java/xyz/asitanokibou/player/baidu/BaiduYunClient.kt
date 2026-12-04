@@ -299,7 +299,8 @@ class BaiduYunClient(
         if (failed.isNotEmpty()) {
             val detail = failed.joinToString { "${it.path} errno=${it.errno}" }
             Log.e(TAG, "删除失败: $detail")
-            throw BaiduApiException("删除失败: $detail")
+            // 带上逐路径 errno:调用方靠 isNotFound 区分「这个账号本来就没有」与真失败
+            throw BaiduApiException("删除失败: $detail", failed.first().errno)
         }
         Log.i(TAG, "已删除: ${paths.joinToString()}")
     }
