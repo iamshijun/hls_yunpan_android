@@ -217,10 +217,15 @@
   python3 tools/find_missing_segments.py --env-file ... --out - | tee report.csv
   ```
 
-- **CSV 列**：`fan_code, missing_slugs, verdict`（表头恒定三列，与是否给阈值无关）：
-  `missing_slugs` 形如 `100,1023,2333`（csv 自动加引号，表格软件里仍是一列）；
-  `verdict` 取 `patch`（补这几个分片）或 `redownload`（建议整片重下，此行 `missing_slugs`
-  **留空**）。只有有缺片/严重缺片的番号出行。
+- **CSV 列**：`fan_code, missing, verdict`（表头恒定三列，与是否给阈值无关）。第二列的
+  意思跟着 `verdict` 走：
+  - `verdict=patch`：`missing` 是可补片的分片号，形如 `100,1023,2333`（csv 自动加引号，
+    表格软件里仍是一列）；
+  - `verdict=redownload`：`missing` 是缺了多少**片**，一个纯数字，如 `112`。整片重下不给
+    补片清单，但缺片数量得看得见；它与严重判定同口径（按分片名去重），`seg_1` / `seg_01`
+    各算一片，所以可能比分片号数大。
+
+  只有有缺片/严重缺片的番号出行。
 - **退出码**：`0` 巡检干净；`1` 有缺片（含严重缺片），或存在无法检查/失败的番号
   （覆盖不完整也不算通过）；
   `2` 参数错 / token 缺失失效 / 媒体根目录读不了 / 报告写不了；`130` Ctrl-C（此时写

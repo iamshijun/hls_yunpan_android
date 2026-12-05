@@ -38,9 +38,13 @@
   - 比例恒按单部影片自身算：`--only` / `--exclude` / `--limit` / `--sort` 都不影响它。
 
 输出：
-  - 列：`fan_code,missing_slugs,verdict`（表头恒定三列，与是否给阈值无关）：
-      - `missing_slugs`：可补片的分片号，用 `,` 拼接（CSV 自动加引号，表格软件里仍是
-        一列）；`verdict` 为 `redownload` 的行此列**留空**——严重缺片不给补片清单；
+  - 列：`fan_code,missing,verdict`（表头恒定三列，与是否给阈值无关）：
+      - `missing`：这一列的意思由 `verdict` 决定 ——
+          - `patch`：可补片的分片号，用 `,` 拼接（CSV 自动加引号，表格软件里仍是
+            一列），如 `100,1023,2333`；
+          - `redownload`：缺了多少**片**，一个纯数字，如 `112`（按分片名去重的个数，
+            与严重判定同一口径；`seg_1` / `seg_01` 各算一片，所以可能比分片号数大）。
+            严重缺片不给补片清单，但得让人一眼看出有多烂；
       - `verdict`：`patch`（补这几个分片）/ `redownload`（建议整片重下）；
   - 只有「有缺片」或「严重缺片」的番号出行，无缺片的不出行 —— 这张表是待办清单；
   - 默认落 `report.csv`（UTF-8 BOM + CRLF，Excel 双击不乱码）；`--out -` 才打到 stdout
@@ -104,7 +108,7 @@ from netdisk import (DEFAULT_MEDIA_ROOT, PLAYLIST_NAME, BaiduApiError, DirError,
 
 # --- 常量 --------------------------------------------------------------------
 
-CSV_HEADER = ("fan_code", "missing_slugs", "verdict")
+CSV_HEADER = ("fan_code", "missing", "verdict")
 #: verdict 取值：补几个分片就完事 / 建议整片重下
 VERDICT_PATCH = "patch"
 VERDICT_REDOWNLOAD = "redownload"
@@ -336,14 +340,18 @@ def run_one(d: NetdiskDir, pan: NetdiskClient,
 def rows_of(results: list[MovieResult]) -> list[tuple[str, str, str]]:
     """只留要动手的番号行，按番号升序。
 
-    可补片的行第二列是 slug 清单；严重缺片的行第二列**留空**（不给补片清单），
-    由 verdict 列说「建议整片重下」。不能用线程完成顺序：两次跑出来的行序会不同。
+    第二列的意思跟着 verdict 走：`patch` 是 slug 清单（告诉你去补哪几个），
+    `redownload` 是缺失片数的纯数字（整片重下，清单没用，但数量得看得见）。
+    不能用线程完成顺序：两次跑出来的行序会不同。
     """
-    return [(r.fan_code,
-             ",".join(r.slugs) if r.outcome == "missing" else "",
-             VERDICT_REDOWNLOAD if r.outcome == "severe" else VERDICT_PATCH)
-            for r in sorted(results, key=lambda r: r.fan_code)
-            if r.outcome in ("missing", "severe")]
+    rows: list[tuple[str, str, str]] = []
+    for r in sorted(results, key=lambda r: r.fan_code):
+        if r.outcome == "missing":
+            rows.append((r.fan_code, ",".join(r.slugs), VERDICT_PATCH))
+        elif r.outcome == "severe":
+            # 片数按分片名去重后的个数算，与严重判定的口径一致，别在这里换成 slug 数
+            rows.append((r.fan_code, str(r.missing_count), VERDICT_REDOWNLOAD))
+    return rows
 
 
 def csv_bytes(results: list[MovieResult]) -> bytes:
