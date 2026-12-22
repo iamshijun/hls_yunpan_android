@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -106,7 +104,7 @@ internal fun HomeScreen(
     // 影片详情(列表/深链进入时按番号拉取);声明提前以便自动播放的 effect 闭包能引用
     var detail by remember(initialPath) { mutableStateOf<MovieInfo?>(null) }
     LaunchedEffect(playback, initialPath) {
-        val p = normalizeFanCodeInput(initialPath)
+        val p = fanCode ?: return@LaunchedEffect
         if (playback != null && p.isNotEmpty() && !autoPlayed) {
             autoPlayed = true
             // 「自动播放」关闭时不 prepare:播放器保持 IDLE,只显示封面海报,
@@ -196,12 +194,16 @@ internal fun HomeScreen(
         doStartPlayback(code)
     }
 
-    /** 换片抽屉提交:规范化 → 空则忽略 → 与当前相同只关抽屉 → 更新番号并播放(计费网络先过闸门) */
+    /** 换片抽屉提交:规范化 → 空则忽略 → 已加载同一番号只关抽屉 → 更新番号并播放(计费网络先过闸门) */
     fun submitFanCode(raw: String) {
         val code = normalizeFanCodeInput(raw)
         if (code.isEmpty()) return
         showFanCodeSheet = false
-        if (code == fanCode) return
+        // 播放器已加载同一番号且当前没被计费网络拦住:只关抽屉,不重载(避免进度清零)。
+        // 尚未加载(自动播放关闭/移动数据拦截/播放服务未就绪)时继续走下面的启动或闸门流程。
+        if (code == fanCode && playback?.player?.currentMediaItem?.mediaId == code &&
+            !gateState.playbackBlocked(code)
+        ) return
         if (playback == null) {
             fanCode = code
             detail = null
@@ -435,29 +437,21 @@ internal fun HomeScreen(
                                 onFanCodeClick = { showFanCodeSheet = true },
                                 onMoreClick = { menuExpanded = true },
                             )
-                            Column(
+                            DetailsAndStatus(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .verticalScroll(rememberScrollState())
                                     .padding(top = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                detail?.let {
-                                    MovieDetailCard(
-                                        detail = it,
-                                        onCoverClick = { coverViewerUrl = it.cover ?: it.thumbnail },
-                                        onCastClick = onOpenCastWeb,
-                                    )
-                                }
-                                StatusHints(
-                                    hasToken = hasToken,
-                                    playback = playback,
-                                    meteredPlaybackHint = meteredPlaybackHint,
-                                    status = status,
-                                    error = error,
-                                )
-                            }
+                                detail = detail,
+                                onOpenCover = { coverViewerUrl = it },
+                                onCastClick = onOpenCastWeb,
+                                hasToken = hasToken,
+                                playback = playback,
+                                meteredPlaybackHint = meteredPlaybackHint,
+                                status = status,
+                                error = error,
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -504,30 +498,22 @@ internal fun HomeScreen(
                             title = playerTitle,
                             doubleTapToSeek = doubleTapToSeek,
                         )
-                        Column(
+                        DetailsAndStatus(
                             modifier = Modifier
                                 // fill = false:内容不足时按内容高度收缩;内容溢出时占满剩余空间并在内部滚动
                                 .weight(1f, fill = false)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
                                 .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            detail?.let {
-                                MovieDetailCard(
-                                    detail = it,
-                                    onCoverClick = { coverViewerUrl = it.cover ?: it.thumbnail },
-                                    onCastClick = onOpenCastWeb,
-                                )
-                            }
-                            StatusHints(
-                                hasToken = hasToken,
-                                playback = playback,
-                                meteredPlaybackHint = meteredPlaybackHint,
-                                status = status,
-                                error = error,
-                            )
-                        }
+                            detail = detail,
+                            onOpenCover = { coverViewerUrl = it },
+                            onCastClick = onOpenCastWeb,
+                            hasToken = hasToken,
+                            playback = playback,
+                            meteredPlaybackHint = meteredPlaybackHint,
+                            status = status,
+                            error = error,
+                        )
                     }
                 }
             }
@@ -635,6 +621,39 @@ internal fun HomeScreen(
                 downloadManager?.let { doEnqueueDownload(code, it) }
             },
             onDismiss = { pendingMeteredDownload = null },
+        )
+    }
+}
+
+@Composable
+private fun DetailsAndStatus(
+    modifier: Modifier = Modifier,
+    detail: MovieInfo?,
+    onOpenCover: (String) -> Unit,
+    onCastClick: (String) -> Unit,
+    hasToken: Boolean,
+    playback: PlaybackController?,
+    meteredPlaybackHint: Boolean,
+    status: String?,
+    error: String?,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        detail?.let {
+            MovieDetailCard(
+                detail = it,
+                onCoverClick = { (it.cover ?: it.thumbnail)?.let(onOpenCover) },
+                onCastClick = onCastClick,
+            )
+        }
+        StatusHints(
+            hasToken = hasToken,
+            playback = playback,
+            meteredPlaybackHint = meteredPlaybackHint,
+            status = status,
+            error = error,
         )
     }
 }

@@ -1,11 +1,9 @@
 package xyz.asitanokibou.player.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -36,25 +35,16 @@ internal fun PlayerToolbar(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
+    // 三栏布局:先量两侧按钮的实际宽度,番号在整条 toolbar 正中,宽度不超过两侧之外的空间。
+    Layout(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp),
-    ) {
-        TextButton(
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.CenterStart),
-        ) { Text("← 返回") }
-
-        // 居中槽位占两侧按钮之外的剩余宽度:左右等量内缩,番号始终在整条 toolbar 正中
-        Row(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 88.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+            .heightIn(min = 56.dp),
+        content = {
+            TextButton(onClick = onBack) { Text("← 返回") }
+            IconButton(onClick = onMoreClick) {
+                Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+            }
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
@@ -85,13 +75,20 @@ internal fun PlayerToolbar(
                     modifier = Modifier.size(20.dp),
                 )
             }
-        }
-
-        IconButton(
-            onClick = onMoreClick,
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val back = measurables[0].measure(loose)
+        val more = measurables[1].measure(loose)
+        val side = maxOf(back.width, more.width)
+        val center = measurables[2].measure(
+            loose.copy(maxWidth = (constraints.maxWidth - side * 2).coerceAtLeast(0)),
+        )
+        val height = maxOf(constraints.minHeight, back.height, more.height, center.height)
+        layout(constraints.maxWidth, height) {
+            back.place(0, (height - back.height) / 2)
+            center.place((constraints.maxWidth - center.width) / 2, (height - center.height) / 2)
+            more.place(constraints.maxWidth - more.width, (height - more.height) / 2)
         }
     }
 }
