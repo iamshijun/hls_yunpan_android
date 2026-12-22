@@ -1,6 +1,6 @@
 # 播放页番号输入与布局改造
 
-**Status:** ready-for-agent
+**Status:** resolved
 **Blocked by:** —
 **Remote:** —
 **Origin:** 用户对播放页番号输入的不满意 —— 现有 `OutlinedTextField` 既不好看也不好用。交互方向经原型对比后选定方案 C,并叠加布局调整:番号进 toolbar 正中、点击弹底部抽屉换片、详情卡放在播放器下方、播放器左右贴边。

@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ./gradlew :app:dependencies   # Inspect dependency tree
 ```
 
-Gradle wrapper is `8.6`. There is no test suite.
+Gradle wrapper is `8.6`. JVM unit tests cover pure functions in `core/` (`./gradlew testDebugUnitTest`); there are no instrumented/UI tests.
 
 **JDK**: `assembleDebug` needs JDK 17. The machine's default `JAVA_HOME` is Oracle GraalVM 21, which makes `:app:compileDebugJavaWithJavac` fail in `JdkImageTransform` (`jlink` on `core-for-system-modules.jar`), so prefix builds with `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home`.
 
@@ -63,7 +63,7 @@ This is a **single-module Android app** (no library modules) that runs a local K
 - **Download segments are written in index order** even though they are fetched in parallel: `.part` is appended only for the contiguous prefix, and `completedSegments` is persisted per segment. Verify a task with `media.ts.part` size == sum of the sizes of the segments in `completedSegments` (byte-exact, no gaps).
 - **The CDN drops connections** (`java.net.ProtocolException: unexpected end of stream`) and OkHttp deliberately refuses to retry `ProtocolException`, so segment fetches must retry themselves. Those failures are connection-level, not dlink-level: retry immediately on a fresh connection without invalidating the cached dlink (invalidating costs a `filemetas` RTT for a link that was fine). A body shorter than `Content-Length` must be raised and retried, never appended to `.part`.
 - **access_token** is stored in DataStore; refresh is manual (re-enter in Settings UI). The app only detects expiry when Baidu rejects a request.
-- **No tests exist** — there are no test source sets, no test dependencies in the version catalog, and no testOptions configured.
+- **JVM unit tests only** — `app/src/test` holds pure-function tests (e.g. `core/FanCodeTest.kt`) with JUnit 4; there are no instrumented/UI tests and no testOptions configured. Run them with `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home ./gradlew testDebugUnitTest`.
 
 ## Agent skills
 
