@@ -101,8 +101,12 @@
   svg{display:block}
 
   .content{
-    flex:1; min-height:0; overflow:auto; padding:0 12px 12px;
+    flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding:0 12px 12px;
     display:flex; flex-direction:column; gap:12px;
+  }
+  /* 播放器：与 B 站一致,左右贴住屏幕边缘,无圆角 */
+  .content .player{
+    width:calc(100% + 24px); margin:0 -12px; border-radius:0;
   }
 
   /* 详情卡（共用） */
@@ -350,6 +354,11 @@
             <input id="v0Input" value="" spellcheck="false" autocomplete="off" aria-label="媒体目录路径">
             <button class="v0-play" id="v0Play" disabled>播放</button>
           </div>
+          <div class="player">
+            <div class="fullname mono">ABC-123</div>
+            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="time mono">00:12:34 / 01:52:00</div>
+          </div>
           <div class="detail">
             <div class="cover"><span>封面</span></div>
             <div class="meta">
@@ -357,11 +366,6 @@
               <div class="sub mono">ABC-123 · 2024</div>
               <div class="casts"><span><u>演员一</u></span><span><u>演员二</u></span></div>
             </div>
-          </div>
-          <div class="player">
-            <div class="fullname mono">ABC-123</div>
-            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
-            <div class="time mono">00:12:34 / 01:52:00</div>
           </div>
           <div class="status-line" id="v0Status">状态：READY</div>
         </div>
@@ -389,6 +393,11 @@
             <button class="chip mono" data-code="MIDE-789">MIDE-789</button>
             <button class="chip mono" data-code="START-001">START-001</button>
           </div>
+          <div class="player">
+            <div class="fullname mono">ABC-123</div>
+            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="time mono">00:12:34 / 01:52:00</div>
+          </div>
           <div class="detail">
             <div class="cover"><span>封面</span></div>
             <div class="meta">
@@ -396,11 +405,6 @@
               <div class="sub mono">ABC-123 · 2024</div>
               <div class="casts"><span><u>演员一</u></span><span><u>演员二</u></span></div>
             </div>
-          </div>
-          <div class="player">
-            <div class="fullname mono">ABC-123</div>
-            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
-            <div class="time mono">00:12:34 / 01:52:00</div>
           </div>
           <div class="status-line" id="vaStatus">状态：READY</div>
         </div>
@@ -433,6 +437,11 @@
             </div>
           </div>
           <div class="vb-hint" id="vbHint" style="display:none">点番号或铅笔即可修改</div>
+          <div class="player">
+            <div class="fullname mono" id="vbPlayerCode">ABC-123</div>
+            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="time mono">00:12:34 / 01:52:00</div>
+          </div>
           <div class="detail">
             <div class="cover"><span>封面</span></div>
             <div class="meta">
@@ -440,17 +449,17 @@
               <div class="sub mono">ABC-123 · 2024</div>
               <div class="casts"><span><u>演员一</u></span><span><u>演员二</u></span></div>
             </div>
-          </div>
-          <div class="player">
-            <div class="fullname mono" id="vbPlayerCode">ABC-123</div>
-            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
-            <div class="time mono">00:12:34 / 01:52:00</div>
           </div>
           <div class="status-line" id="vbStatus">状态：READY</div>
         </div>
 
         <!-- ===================== 方案 C：底部抽屉换片 ===================== -->
         <div class="variant" id="vc" style="display:none; flex-direction:column; gap:12px">
+          <div class="player">
+            <div class="fullname mono" id="vcPlayerCode">ABC-123</div>
+            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="time mono">00:12:34 / 01:52:00</div>
+          </div>
           <div class="detail">
             <div class="cover"><span>封面</span></div>
             <div class="meta">
@@ -458,11 +467,6 @@
               <div class="sub mono">ABC-123 · 2024</div>
               <div class="casts"><span><u>演员一</u></span><span><u>演员二</u></span></div>
             </div>
-          </div>
-          <div class="player">
-            <div class="fullname mono" id="vcPlayerCode">ABC-123</div>
-            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
-            <div class="time mono">00:12:34 / 01:52:00</div>
           </div>
           <div class="status-line" id="vcStatus">状态：READY</div>
         </div>
@@ -687,7 +691,7 @@
     },
     'c': {
       title: '方案 C · 底部抽屉换片',
-      text: '外观：番号作为 toolbar 标题居中显示，等宽粗体加一个下拉箭头；它本身不可编辑，点击弹出底部抽屉（Material 3 ModalBottomSheet 风格）。抽屉里是大输入框、粘贴按钮、播放按钮和两列最近番号。页面上不再有单独的输入栏或「换片」按钮，标题栏同时承担显示和入口。',
+      text: '外观：番号作为 toolbar 标题居中显示，等宽粗体加一个下拉箭头；它本身不可编辑，点击弹出底部抽屉（Material 3 ModalBottomSheet 风格）。抽屉里是大输入框、粘贴按钮、播放按钮和两列最近番号。页面上不再有单独的输入栏或「换片」按钮，标题栏同时承担显示和入口。布局上详情卡在播放器下方，播放器左右贴住屏幕边缘、无圆角。',
       points: ['优点：省掉一整行高度，番号在播放时持续可见，输入空间最大，最近番号可以放 4 到 6 个', '代价：每次换片多一次点击（抽屉）；toolbar 可用宽度有限，超长番号需要省略号；需处理键盘与抽屉联动']
     }
   };
