@@ -1,0 +1,741 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>播放页番号输入 · 交互方案原型</title>
+<style>
+  body[data-theme="light"]{
+    --primary:#6750A4; --on-primary:#FFFFFF; --primary-container:#EADDFF; --on-primary-container:#21005D;
+    --surface:#FEF7FF; --surface-container:#F3EDF7; --surface-container-high:#ECE6F0; --surface-container-highest:#E6E0E9;
+    --on-surface:#1D1B20; --on-surface-variant:#49454F; --outline:#79747E; --outline-variant:#CAC4D0;
+    --surface-variant:#E7E0EC; --error:#B3261E; --scrim:rgba(0,0,0,.32); --stage:#DED8E1;
+    --disabled-bg:rgba(29,27,32,.12); --disabled-fg:rgba(29,27,32,.38);
+    --snack:#322F35; --snack-fg:#F5EFF7; --device-border:#1D1B20;
+  }
+  body[data-theme="dark"]{
+    --primary:#D0BCFF; --on-primary:#381E72; --primary-container:#4F378B; --on-primary-container:#EADDFF;
+    --surface:#141218; --surface-container:#211F26; --surface-container-high:#2B2930; --surface-container-highest:#36343B;
+    --on-surface:#E6E0E9; --on-surface-variant:#CAC4D0; --outline:#938F99; --outline-variant:#49454F;
+    --surface-variant:#49454F; --error:#F2B8B5; --scrim:rgba(0,0,0,.5); --stage:#0F0D13;
+    --disabled-bg:rgba(230,224,233,.12); --disabled-fg:rgba(230,224,233,.38);
+    --snack:#E6E0E9; --snack-fg:#322F35; --device-border:#49454F;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0}
+  body{
+    font-family:-apple-system,"Roboto","PingFang SC","Noto Sans SC",system-ui,sans-serif;
+    background:var(--stage); color:var(--on-surface);
+    min-height:100vh; display:flex; flex-direction:column; align-items:center;
+    transition:background .2s;
+  }
+  .mono{font-family:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace; font-variant-numeric:tabular-nums}
+
+  /* ---------- 外部切换工具条（不属于 App 界面） ---------- */
+  .toolbar{
+    position:sticky; top:0; z-index:50; width:100%;
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center;
+    padding:14px 18px; background:var(--surface); border-bottom:1px solid var(--outline-variant);
+  }
+  .tabs{display:flex; gap:6px; flex-wrap:wrap}
+  .tab{
+    border:1px solid var(--outline-variant); background:transparent; color:var(--on-surface);
+    border-radius:999px; padding:8px 16px; font-size:14px; cursor:pointer; font-family:inherit;
+  }
+  .tab.active{background:var(--primary); color:var(--on-primary); border-color:var(--primary)}
+  .toolbar .spacer{width:8px}
+  .theme-btn{
+    border:1px solid var(--outline-variant); background:transparent; color:var(--on-surface);
+    border-radius:999px; padding:8px 14px; font-size:14px; cursor:pointer; font-family:inherit;
+  }
+  .hint{font-size:12px; color:var(--on-surface-variant); width:100%; text-align:center; margin-top:-2px}
+
+  /* ---------- 手机外壳 ---------- */
+  .stage-wrap{padding:26px 16px 48px; display:flex; flex-direction:column; align-items:center; gap:16px}
+  .phone{
+    width:390px; height:844px; border-radius:44px; background:var(--surface);
+    border:10px solid var(--device-border); box-shadow:0 24px 60px rgba(0,0,0,.28);
+    overflow:hidden; position:relative; display:flex; flex-direction:column;
+    transition:background .2s,border-color .2s;
+  }
+  .statusbar{
+    height:28px; flex:none; display:flex; align-items:center; justify-content:space-between;
+    padding:0 22px; font-size:12px; font-weight:600; color:var(--on-surface);
+  }
+  .statusbar .icons{display:flex; gap:5px; align-items:center; opacity:.9}
+  .statusbar .bar{width:14px; height:8px; border:1.5px solid currentColor; border-radius:2px; position:relative}
+  .statusbar .bar::after{content:""; position:absolute; inset:1px; right:4px; background:currentColor; border-radius:1px}
+
+  .app{flex:1; display:flex; flex-direction:column; min-height:0; position:relative}
+  .appbar{
+    height:56px; flex:none; display:grid; grid-template-columns:1fr minmax(0,auto) 1fr; align-items:center;
+    padding:0 4px;
+  }
+  .appbar .back{
+    display:flex; align-items:center; gap:4px; background:transparent; border:none; cursor:pointer;
+    color:var(--on-surface); font-family:inherit; font-size:14px; font-weight:500;
+    padding:10px 14px; border-radius:999px; min-height:40px;
+  }
+  .appbar .back:hover{background:var(--surface-container)}
+  .appbar .more{
+    width:40px; height:40px; border-radius:999px; border:none; background:transparent;
+    display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--on-surface);
+    margin-right:4px;
+  }
+  .appbar .more:hover{background:var(--surface-container)}
+  .appbar .more{justify-self:end}
+  .appbar .back{justify-self:start}
+  .appbar .title-slot{min-width:0; max-width:100%; display:flex; justify-content:center; padding:0 4px}
+  .appbar-code{
+    display:none; align-items:center; gap:2px; height:40px; max-width:100%; min-width:0;
+    border:none; border-radius:999px; background:transparent; color:var(--on-surface);
+    padding:0 6px 0 12px; cursor:pointer; font-family:inherit;
+  }
+  .appbar-code:hover{background:var(--surface-container-high)}
+  .appbar-code:active{background:var(--surface-container-highest)}
+  .appbar-code .code{
+    font-size:20px; font-weight:700; line-height:1; letter-spacing:.02em;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .appbar-code .chev{flex:none; color:var(--on-surface-variant); display:flex}
+  svg{display:block}
+
+  .content{
+    flex:1; min-height:0; overflow:auto; padding:0 12px 12px;
+    display:flex; flex-direction:column; gap:12px;
+  }
+
+  /* 详情卡（共用） */
+  .detail{display:flex; gap:10px; align-items:flex-start}
+  .cover{
+    width:90px; height:125px; border-radius:8px; flex:none; overflow:hidden; position:relative;
+    background:linear-gradient(150deg,var(--primary-container),var(--surface-container-highest) 65%,var(--surface-variant));
+    display:flex; align-items:center; justify-content:center;
+  }
+  .cover span{
+    font-size:11px; color:var(--on-primary-container); opacity:.75; letter-spacing:.06em;
+  }
+  .cover::before{
+    content:""; position:absolute; inset:0;
+    background:
+      radial-gradient(circle at 78% 16%, rgba(255,255,255,.35) 0 12%, transparent 13%),
+      repeating-linear-gradient(115deg, transparent 0 12px, rgba(255,255,255,.06) 12px 13px);
+  }
+  .detail .meta{display:flex; flex-direction:column; gap:2px; min-width:0; padding-top:2px}
+  .detail .title{font-size:16px; font-weight:500; line-height:1.35; color:var(--on-surface)}
+  .detail .sub{font-size:12px; color:var(--on-surface-variant); margin-top:2px}
+  .detail .casts{font-size:12px; color:var(--primary); margin-top:4px; display:flex; gap:10px; flex-wrap:wrap}
+  .detail .casts u{text-underline-offset:2px}
+
+  /* 播放器（共用） */
+  .player{
+    width:100%; aspect-ratio:16/9; border-radius:12px; background:#000; flex:none; position:relative;
+    display:flex; align-items:center; justify-content:center; overflow:hidden;
+  }
+  .player .center{
+    width:44px; height:44px; border-radius:999px; background:rgba(0,0,0,.45);
+    display:flex; align-items:center; justify-content:center; color:#fff;
+  }
+  .player .time{
+    position:absolute; left:10px; bottom:8px; color:#fff; opacity:.85; font-size:11px;
+  }
+  .player .fullname{
+    position:absolute; top:8px; left:10px; right:10px; color:#fff; opacity:.9; font-size:11px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .status-line{font-size:12px; color:var(--on-surface-variant); padding:0 2px; min-height:16px}
+
+  /* snackbar */
+  .snack{
+    position:absolute; left:14px; right:14px; bottom:18px; z-index:30;
+    background:var(--snack); color:var(--snack-fg); border-radius:6px; padding:14px 16px;
+    font-size:13px; box-shadow:0 4px 12px rgba(0,0,0,.25);
+    opacity:0; transform:translateY(8px); transition:all .18s ease; pointer-events:none;
+  }
+  .snack.show{opacity:1; transform:translateY(0)}
+
+  /* ================= 方案 0：现状 ================= */
+  .v0-field{
+    display:flex; align-items:center; border:1px solid var(--outline); border-radius:4px;
+    height:56px; padding:4px 4px 4px 12px; position:relative; background:var(--surface);
+  }
+  .v0-field:focus-within{border:2px solid var(--primary); padding:3px 3px 3px 11px}
+  .v0-label{
+    position:absolute; top:-8px; left:10px; padding:0 4px; background:var(--surface);
+    font-size:12px; color:var(--on-surface-variant);
+  }
+  .v0-field:focus-within .v0-label{color:var(--primary)}
+  .v0-field input{
+    flex:1; border:none; outline:none; background:transparent; color:var(--on-surface);
+    font-family:inherit; font-size:16px; min-width:0;
+  }
+  .v0-play{
+    border:none; border-radius:4px; background:var(--primary); color:var(--on-primary);
+    font-family:inherit; font-size:14px; font-weight:500; padding:10px 12px; cursor:pointer; flex:none;
+  }
+  .v0-play:disabled{background:var(--disabled-bg); color:var(--disabled-fg); cursor:default}
+
+  /* ================= 方案 A：胶囊搜索条 ================= */
+  .va-row{display:flex; gap:8px; align-items:center}
+  .va-pill{
+    flex:1; height:56px; border-radius:28px; background:var(--surface-container-high);
+    display:flex; align-items:center; padding:0 6px 0 16px; gap:8px; min-width:0;
+    border:none;
+  }
+  .va-pill .lead{color:var(--on-surface-variant); flex:none; display:flex}
+  .va-pill input{
+    flex:1; border:none; outline:none; background:transparent; color:var(--on-surface);
+    font-family:inherit; font-size:16px; min-width:0;
+  }
+  .va-pill input::placeholder{color:var(--on-surface-variant)}
+  .va-clear{
+    width:36px; height:36px; flex:none; border:none; border-radius:999px; background:transparent;
+    color:var(--on-surface-variant); display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .va-clear:hover{background:var(--surface-container-highest)}
+  .va-clear.hidden{visibility:hidden}
+  .va-go{
+    width:56px; height:56px; flex:none; border-radius:999px; border:none;
+    background:var(--primary); color:var(--on-primary); display:flex; align-items:center; justify-content:center;
+    cursor:pointer; transition:background .15s, transform .1s;
+  }
+  .va-go:active{transform:scale(.96)}
+  .va-go:disabled{background:var(--disabled-bg); color:var(--disabled-fg); cursor:default}
+  .section-label{font-size:12px; color:var(--on-surface-variant); padding:2px 4px 0}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; padding:0 2px 2px}
+  .chip{
+    flex:none; height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--outline-variant);
+    background:transparent; color:var(--on-surface); font-family:inherit; font-size:13px; cursor:pointer;
+    display:flex; align-items:center; gap:6px;
+  }
+  .chip:hover{background:var(--surface-container-high)}
+  .chip:active{background:var(--surface-container-highest)}
+  .chip.mono{font-size:13px; letter-spacing:.01em}
+
+  /* ================= 方案 B：番号标题化 ================= */
+  .vb-titlebox{display:flex; align-items:center; justify-content:space-between; padding:2px 2px 0; gap:8px}
+  .vb-code-wrap{min-width:0; display:flex; flex-direction:column; gap:1px; cursor:pointer; padding:4px 6px; border-radius:12px}
+  .vb-code-wrap:hover{background:var(--surface-container)}
+  .vb-cap{font-size:11px; color:var(--on-surface-variant); letter-spacing:.04em}
+  .vb-code{font-size:30px; font-weight:700; line-height:1.1; letter-spacing:.01em; color:var(--on-surface); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .vb-edit{
+    width:40px; height:40px; flex:none; border-radius:999px; border:none; background:transparent;
+    color:var(--primary); display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .vb-edit:hover{background:var(--surface-container-high)}
+  .vb-editor{display:none; flex-direction:column; gap:10px}
+  .vb-editor.open{display:flex}
+  .vb-titlebox.editing{display:none}
+  .vb-field{
+    height:56px; border-radius:16px; background:var(--surface-container-high);
+    display:flex; align-items:center; padding:0 16px; gap:8px;
+  }
+  .vb-field input{
+    flex:1; border:none; outline:none; background:transparent; color:var(--on-surface);
+    font-family:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace; font-size:20px; font-weight:600;
+    letter-spacing:.02em; min-width:0;
+  }
+  .vb-field input::placeholder{font-family:-apple-system,"Roboto","PingFang SC",sans-serif; font-size:15px; font-weight:400; color:var(--on-surface-variant); letter-spacing:0}
+  .vb-actions{display:flex; gap:8px}
+  .vb-cancel{
+    height:48px; padding:0 18px; border-radius:999px; border:1px solid var(--outline-variant);
+    background:transparent; color:var(--on-surface); font-family:inherit; font-size:14px; font-weight:500; cursor:pointer;
+  }
+  .vb-go{
+    flex:1; height:48px; border-radius:999px; border:none; background:var(--primary); color:var(--on-primary);
+    font-family:inherit; font-size:14px; font-weight:500; cursor:pointer;
+  }
+  .vb-go:disabled{background:var(--disabled-bg); color:var(--disabled-fg); cursor:default}
+  .vb-hint{font-size:12px; color:var(--on-surface-variant); padding:0 4px}
+
+  /* ================= 方案 C：底部抽屉换片 ================= */
+  .sheet-scrim{
+    position:absolute; inset:0; background:var(--scrim); z-index:20; opacity:0; pointer-events:none; transition:opacity .2s;
+  }
+  .sheet-scrim.open{opacity:1; pointer-events:auto}
+  .sheet{
+    position:absolute; left:0; right:0; bottom:0; z-index:25; background:var(--surface);
+    border-radius:28px 28px 0 0; padding:8px 16px 24px; transform:translateY(105%); transition:transform .26s cubic-bezier(.2,.8,.2,1);
+    box-shadow:0 -8px 30px rgba(0,0,0,.25);
+  }
+  .sheet.open{transform:translateY(0)}
+  .sheet .handle{width:32px; height:4px; border-radius:2px; background:var(--outline-variant); margin:4px auto 14px}
+  .sheet h3{margin:0 0 12px; font-size:16px; font-weight:500; color:var(--on-surface)}
+  .vc-field{
+    height:56px; border-radius:16px; background:var(--surface-container-high);
+    display:flex; align-items:center; padding:0 6px 0 16px; gap:8px;
+  }
+  .vc-field input{
+    flex:1; border:none; outline:none; background:transparent; color:var(--on-surface);
+    font-family:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace; font-size:18px; font-weight:600;
+    letter-spacing:.02em; min-width:0;
+  }
+  .vc-field input::placeholder{font-family:-apple-system,"Roboto","PingFang SC",sans-serif; font-size:15px; font-weight:400; color:var(--on-surface-variant); letter-spacing:0}
+  .vc-paste{
+    flex:none; height:36px; padding:0 12px; border-radius:999px; border:none; background:var(--surface-container-highest);
+    color:var(--on-surface-variant); font-size:12px; font-family:inherit; cursor:pointer; display:flex; align-items:center; gap:5px;
+  }
+  .vc-go{
+    margin-top:12px; width:100%; height:48px; border-radius:999px; border:none; background:var(--primary); color:var(--on-primary);
+    font-family:inherit; font-size:14px; font-weight:500; cursor:pointer;
+  }
+  .vc-go:disabled{background:var(--disabled-bg); color:var(--disabled-fg); cursor:default}
+  .vc-recent-label{font-size:12px; color:var(--on-surface-variant); margin:18px 4px 8px}
+  .vc-grid{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  .vc-cell{
+    height:52px; border-radius:12px; background:var(--surface-container); border:none; cursor:pointer;
+    color:var(--on-surface); font-size:15px; font-weight:600; display:flex; align-items:center; justify-content:center;
+    font-family:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace; letter-spacing:.02em;
+  }
+  .vc-cell:hover{background:var(--surface-container-high)}
+
+  /* ---------- 底部说明 ---------- */
+  .notes{max-width:640px; padding:0 20px 60px; color:var(--on-surface-variant); font-size:13px; line-height:1.65}
+  .notes h2{font-size:14px; color:var(--on-surface); margin:0 0 6px}
+  .notes p{margin:0 0 8px}
+  .notes code{font-family:ui-monospace,Menlo,monospace; font-size:12px}
+  .notes ul{margin:0; padding-left:18px}
+  .notes li{margin-bottom:4px}
+</style>
+</head>
+<body data-theme="light">
+
+<div class="toolbar">
+  <div class="tabs" id="tabs">
+    <button class="tab" data-v="0">现状</button>
+    <button class="tab" data-v="a">方案 A 胶囊搜索条</button>
+    <button class="tab" data-v="b">方案 B 番号标题化</button>
+    <button class="tab" data-v="c">方案 C 底部抽屉换片</button>
+  </div>
+  <span class="spacer"></span>
+  <button class="theme-btn" id="themeBtn">切换深色</button>
+  <div class="hint">这是可点击的原型，不是截图。试试输入、回车、点清除、点最近番号。切换上方的方案对比。</div>
+</div>
+
+<div class="stage-wrap">
+  <div class="phone" id="phone">
+    <div class="statusbar">
+      <span>12:30</span>
+      <div class="icons">
+        <svg width="14" height="12" viewBox="0 0 14 12" fill="currentColor"><path d="M7 10.5 4.8 8.3a3.1 3.1 0 0 1 4.4 0L7 10.5Zm0-3.8a5.4 5.4 0 0 0-3.8 1.6L1.8 6.9a7.4 7.4 0 0 1 10.4 0l-1.4 1.4A5.4 5.4 0 0 0 7 6.7Z"/></svg>
+        <span class="bar"></span>
+      </div>
+    </div>
+
+    <div class="app">
+      <div class="appbar">
+        <button class="back">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+          返回
+        </button>
+        <div class="title-slot">
+          <button class="appbar-code" id="vcBar" aria-label="更换番号">
+            <span class="code mono" id="vcCurrent">ABC-123</span>
+            <span class="chev">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            </span>
+          </button>
+        </div>
+        <button class="more" aria-label="更多操作">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
+        </button>
+      </div>
+
+      <div class="content" id="content">
+
+        <!-- ===================== 方案 0：现状 ===================== -->
+        <div class="variant" id="v0" style="display:none; flex-direction:column; gap:12px">
+          <div class="v0-field">
+            <span class="v0-label">媒体目录路径，例如 video1</span>
+            <input id="v0Input" value="" spellcheck="false" autocomplete="off" aria-label="媒体目录路径">
+            <button class="v0-play" id="v0Play" disabled>播放</button>
+          </div>
+          <div class="detail">
+            <div class="cover"><span>封面</span></div>
+            <div class="meta">
+              <div class="title">示例影片标题，两行以内显示</div>
+              <div class="sub mono">ABC-123 · 2024</div>
+              <div class="casts"><span><u>演员一</u></span><span><u>演员二</u></span></div>
+            </div>
+          </div>
+          <div class="player">
+            <div class="fullname mono">ABC-123</div>
+            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="time mono">00:12:34 / 01:52:00</div>
+          </div>
+          <div class="status-line" id="v0Status">状态：READY</div>
+        </div>
+
+        <!-- ===================== 方案 A：胶囊搜索条 ===================== -->
+        <div class="variant" id="va" style="display:none; flex-direction:column; gap:10px">
+          <div class="va-row">
+            <div class="va-pill">
+              <span class="lead">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.4" fill="currentColor" stroke="none"/></svg>
+              </span>
+              <input id="vaInput" placeholder="输入番号，如 ABC-123" spellcheck="false" autocomplete="off" aria-label="番号">
+              <button class="va-clear hidden" id="vaClear" aria-label="清除">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm3.5 12.1-1.4 1.4L12 13.4l-2.1 2.1-1.4-1.4L10.6 12 8.5 9.9l1.4-1.4L12 10.6l2.1-2.1 1.4 1.4L13.4 12l2.1 2.1Z"/></svg>
+              </button>
+            </div>
+            <button class="va-go" id="vaGo" disabled aria-label="播放">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+          </div>
+          <div class="section-label">最近观看</div>
+          <div class="chips" id="vaChips">
+            <button class="chip mono" data-code="ABC-123">ABC-123</button>
+            <button class="chip mono" data-code="SONE-456">SONE-456</button>
+            <button class="chip mono" data-code="MIDE-789">MIDE-789</button>
+            <button class="chip mono" data-code="START-001">START-001</button>
+          </div>
+          <div class="detail">
+            <div class="cover"><span>封面</span></div>
+            <div class="meta">
+              <div class="title">示例影片标题，两行以内显示</div>
+              <div class="sub mono">ABC-123 · 2024</div>
+              <div class="casts"><span><u>演员一</u></span><span><u>演员二</u></span></div>
+            </div>
+          </div>
+          <div class="player">
+            <div class="fullname mono">ABC-123</div>
+            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="time mono">00:12:34 / 01:52:00</div>
+          </div>
+          <div class="status-line" id="vaStatus">状态：READY</div>
+        </div>
+
+        <!-- ===================== 方案 B：番号标题化 ===================== -->
+        <div class="variant" id="vb" style="display:none; flex-direction:column; gap:10px">
+          <div class="vb-titlebox" id="vbTitlebox">
+            <div class="vb-code-wrap" id="vbCodeWrap" title="点击修改番号">
+              <span class="vb-cap">番号</span>
+              <span class="vb-code mono" id="vbCode">ABC-123</span>
+            </div>
+            <button class="vb-edit" id="vbEdit" aria-label="修改番号">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+          </div>
+          <div class="vb-editor" id="vbEditor">
+            <div class="vb-field">
+              <input id="vbInput" placeholder="输入番号，如 ABC-123" spellcheck="false" autocomplete="off" aria-label="番号">
+            </div>
+            <div class="vb-actions">
+              <button class="vb-cancel" id="vbCancel">取消</button>
+              <button class="vb-go" id="vbGo" disabled>播放</button>
+            </div>
+            <div class="section-label" style="padding:2px 4px 0">最近观看</div>
+            <div class="chips" id="vbChips">
+              <button class="chip mono" data-code="ABC-123">ABC-123</button>
+              <button class="chip mono" data-code="SONE-456">SONE-456</button>
+              <button class="chip mono" data-code="MIDE-789">MIDE-789</button>
+              <button class="chip mono" data-code="START-001">START-001</button>
+            </div>
+          </div>
+          <div class="vb-hint" id="vbHint" style="display:none">点番号或铅笔即可修改</div>
+          <div class="detail">
+            <div class="cover"><span>封面</span></div>
+            <div class="meta">
+              <div class="title">示例影片标题，两行以内显示</div>
+              <div class="sub mono">ABC-123 · 2024</div>
+              <div class="casts"><span><u>演员一</u></span><span><u>演员二</u></span></div>
+            </div>
+          </div>
+          <div class="player">
+            <div class="fullname mono" id="vbPlayerCode">ABC-123</div>
+            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="time mono">00:12:34 / 01:52:00</div>
+          </div>
+          <div class="status-line" id="vbStatus">状态：READY</div>
+        </div>
+
+        <!-- ===================== 方案 C：底部抽屉换片 ===================== -->
+        <div class="variant" id="vc" style="display:none; flex-direction:column; gap:12px">
+          <div class="detail">
+            <div class="cover"><span>封面</span></div>
+            <div class="meta">
+              <div class="title">示例影片标题，两行以内显示</div>
+              <div class="sub mono">ABC-123 · 2024</div>
+              <div class="casts"><span><u>演员一</u></span><span><u>演员二</u></span></div>
+            </div>
+          </div>
+          <div class="player">
+            <div class="fullname mono" id="vcPlayerCode">ABC-123</div>
+            <div class="center"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
+            <div class="time mono">00:12:34 / 01:52:00</div>
+          </div>
+          <div class="status-line" id="vcStatus">状态：READY</div>
+        </div>
+
+      </div><!-- /content -->
+
+      <!-- 方案 C 的底部抽屉 -->
+      <div class="sheet-scrim" id="vcScrim"></div>
+      <div class="sheet" id="vcSheet">
+        <div class="handle"></div>
+        <h3>换片</h3>
+        <div class="vc-field">
+          <input id="vcInput" placeholder="输入番号，如 ABC-123" spellcheck="false" autocomplete="off" aria-label="番号">
+          <button class="vc-paste" id="vcPaste">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            粘贴
+          </button>
+        </div>
+        <button class="vc-go" id="vcGo" disabled>播放</button>
+        <div class="vc-recent-label">最近观看</div>
+        <div class="vc-grid" id="vcGrid">
+          <button class="vc-cell" data-code="ABC-123">ABC-123</button>
+          <button class="vc-cell" data-code="SONE-456">SONE-456</button>
+          <button class="vc-cell" data-code="MIDE-789">MIDE-789</button>
+          <button class="vc-cell" data-code="START-001">START-001</button>
+        </div>
+      </div>
+
+      <div class="snack" id="snack"></div>
+    </div>
+  </div>
+
+  <div class="notes" id="notes"></div>
+</div>
+
+<script>
+(function(){
+  var params = new URLSearchParams(location.search);
+  var state = { v: params.get('v') || 'a', theme: params.get('dark') === '1' ? 'dark' : 'light' };
+
+  /* ---------- 公共：番号规范化 + 演示反馈 ---------- */
+  function normalize(raw){
+    // 全角转半角，去空白，转大写。番号是目录名，但约定是大写字母数字加连字符。
+    var s = raw.replace(/[\uFF01-\uFF5E]/g, function(ch){
+      return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+    }).replace(/\u3000/g, ' ');
+    return s.replace(/\s+/g, '').toUpperCase();
+  }
+
+  var snackTimer = null;
+  function toast(msg){
+    var el = document.getElementById('snack');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(snackTimer);
+    snackTimer = setTimeout(function(){ el.classList.remove('show'); }, 1600);
+  }
+
+  function fakePlay(code, statusEl){
+    if (!code) return;
+    if (statusEl) statusEl.textContent = '状态：正在解析 ' + code + ' …';
+    toast('开始播放 ' + code);
+  }
+
+  /* ---------- 方案 0 ---------- */
+  var v0Input = document.getElementById('v0Input');
+  var v0Play = document.getElementById('v0Play');
+  function syncV0(){
+    var c = normalize(v0Input.value);
+    v0Play.disabled = c.length === 0;
+    v0Input.value = v0Input.value.toUpperCase();
+  }
+  v0Input.addEventListener('input', syncV0);
+  v0Input.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); if(!v0Play.disabled) v0Play.click(); } });
+  v0Play.addEventListener('click', function(){ fakePlay(normalize(v0Input.value), document.getElementById('v0Status')); });
+  syncV0();
+
+  /* ---------- 方案 A ---------- */
+  var vaInput = document.getElementById('vaInput');
+  var vaGo = document.getElementById('vaGo');
+  var vaClear = document.getElementById('vaClear');
+  function syncVA(){
+    var c = normalize(vaInput.value);
+    vaGo.disabled = c.length === 0;
+    vaClear.classList.toggle('hidden', vaInput.value.length === 0);
+  }
+  function vaPlay(){
+    var c = normalize(vaInput.value);
+    if (!c) return;
+    vaInput.value = c;
+    syncVA();
+    fakePlay(c, document.getElementById('vaStatus'));
+  }
+  vaInput.addEventListener('input', syncVA);
+  vaInput.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); vaPlay(); } });
+  vaClear.addEventListener('click', function(){ vaInput.value = ''; syncVA(); vaInput.focus(); });
+  vaGo.addEventListener('click', vaPlay);
+  document.getElementById('vaChips').addEventListener('click', function(e){
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    vaInput.value = chip.dataset.code;
+    syncVA();
+    vaPlay();
+  });
+  syncVA();
+
+  /* ---------- 方案 B ---------- */
+  var vbTitlebox = document.getElementById('vbTitlebox');
+  var vbEditor = document.getElementById('vbEditor');
+  var vbInput = document.getElementById('vbInput');
+  var vbGo = document.getElementById('vbGo');
+  var vbCode = document.getElementById('vbCode');
+  var vbHint = document.getElementById('vbHint');
+  var vbPlayerCode = document.getElementById('vbPlayerCode');
+  function syncVB(){
+    var c = normalize(vbInput.value);
+    vbGo.disabled = c.length === 0;
+  }
+  function openEditor(){
+    vbTitlebox.classList.add('editing');
+    vbEditor.classList.add('open');
+    vbHint.style.display = 'none';
+    vbInput.value = vbInput.value || vbCode.textContent;
+    syncVB();
+    vbInput.focus();
+    vbInput.select();
+  }
+  function closeEditor(){
+    vbTitlebox.classList.remove('editing');
+    vbEditor.classList.remove('open');
+    vbHint.style.display = 'none';
+  }
+  function vbPlay(){
+    var c = normalize(vbInput.value);
+    if (!c) return;
+    vbCode.textContent = c;
+    vbPlayerCode.textContent = c;
+    closeEditor();
+    vbHint.style.display = 'block';
+    fakePlay(c, document.getElementById('vbStatus'));
+  }
+  document.getElementById('vbCodeWrap').addEventListener('click', openEditor);
+  document.getElementById('vbEdit').addEventListener('click', openEditor);
+  document.getElementById('vbCancel').addEventListener('click', closeEditor);
+  vbInput.addEventListener('input', syncVB);
+  vbInput.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); vbPlay(); } });
+  vbGo.addEventListener('click', vbPlay);
+  document.getElementById('vbChips').addEventListener('click', function(e){
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    vbInput.value = chip.dataset.code;
+    syncVB();
+    vbPlay();
+  });
+
+  /* ---------- 方案 C ---------- */
+  var vcSheet = document.getElementById('vcSheet');
+  var vcScrim = document.getElementById('vcScrim');
+  var vcInput = document.getElementById('vcInput');
+  var vcGo = document.getElementById('vcGo');
+  var vcCurrent = document.getElementById('vcCurrent');
+  var vcPlayerCode = document.getElementById('vcPlayerCode');
+  function syncVC(){
+    vcGo.disabled = normalize(vcInput.value).length === 0;
+  }
+  function openSheet(){
+    vcInput.value = vcCurrent.textContent;
+    syncVC();
+    vcSheet.classList.add('open');
+    vcScrim.classList.add('open');
+    setTimeout(function(){ vcInput.focus(); vcInput.select(); }, 180);
+  }
+  function closeSheet(){
+    vcSheet.classList.remove('open');
+    vcScrim.classList.remove('open');
+  }
+  function vcPlay(){
+    var c = normalize(vcInput.value);
+    if (!c) return;
+    vcCurrent.textContent = c;
+    vcPlayerCode.textContent = c;
+    closeSheet();
+    fakePlay(c, document.getElementById('vcStatus'));
+  }
+  document.getElementById('vcBar').addEventListener('click', openSheet);
+  vcScrim.addEventListener('click', closeSheet);
+  vcInput.addEventListener('input', syncVC);
+  vcInput.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); vcPlay(); } });
+  vcGo.addEventListener('click', vcPlay);
+  document.getElementById('vcPaste').addEventListener('click', function(){
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(function(t){
+        vcInput.value = normalize(t); syncVC(); vcInput.focus();
+      }).catch(function(){ toast('剪贴板里没有可粘贴的文本'); });
+    } else {
+      toast('剪贴板里没有可粘贴的文本');
+    }
+  });
+  document.getElementById('vcGrid').addEventListener('click', function(e){
+    var cell = e.target.closest('.vc-cell');
+    if (!cell) return;
+    vcInput.value = cell.dataset.code;
+    syncVC();
+    vcPlay();
+  });
+
+  /* ---------- 切换 ---------- */
+  var notes = {
+    '0': {
+      title: '现状',
+      text: '一个 OutlinedTextField，标签写的是「媒体目录路径，例如 video1」，播放按钮塞在 trailingIcon 槽位里。问题：术语与产品词（番号）不一致；M3 的 trailingIcon 只有约 48dp 宽，按钮被挤在边框内；没有回车提交、清除、最近番号；番号本身在页面上没有身份感。'
+    },
+    'a': {
+      title: '方案 A · 胶囊搜索条',
+      text: '外观：56dp 胶囊输入框 + 右侧独立圆形主按钮。输入自动规范化（全角转半角、去空格、转大写），有内容时出现清除按钮，键盘回车直接播放。下方一行「最近观看」chips，点一下直接播放。改动集中在 ControlsPanel，结构最少。',
+      points: ['优点：输入路径最短，单手拇指可达，最近番号让多数场景不用打字', '代价：比现在多占一行 chips 的高度；最近番号的来源要接观看进度或稍后再看']
+    },
+    'b': {
+      title: '方案 B · 番号标题化',
+      text: '外观：番号以 30px 等宽粗体作为页面标题展示，点番号或铅笔进入编辑态，出现输入框、取消和播放按钮。静止态没有输入框边框，视觉中心让给封面和播放器。适合已经从列表或深链进来、偶尔想换片的场景。',
+      points: ['优点：播放页最干净，番号身份感最强，长按复制番号也顺手', '代价：首次输入要多一次点击（进入播放页默认展开编辑态可解）；编辑态里多了一层展开/收起的状态']
+    },
+    'c': {
+      title: '方案 C · 底部抽屉换片',
+      text: '外观：番号作为 toolbar 标题居中显示，等宽粗体加一个下拉箭头；它本身不可编辑，点击弹出底部抽屉（Material 3 ModalBottomSheet 风格）。抽屉里是大输入框、粘贴按钮、播放按钮和两列最近番号。页面上不再有单独的输入栏或「换片」按钮，标题栏同时承担显示和入口。',
+      points: ['优点：省掉一整行高度，番号在播放时持续可见，输入空间最大，最近番号可以放 4 到 6 个', '代价：每次换片多一次点击（抽屉）；toolbar 可用宽度有限，超长番号需要省略号；需处理键盘与抽屉联动']
+    }
+  };
+
+  var notesEl = document.getElementById('notes');
+  function renderNotes(){
+    var n = notes[state.v];
+    var lis = (n.points || []).map(function(p){ return '<li>' + p + '</li>'; }).join('');
+    notesEl.innerHTML = '<h2>' + n.title + '</h2><p>' + n.text + '</p>' + (lis ? '<ul>' + lis + '</ul>' : '');
+  }
+
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  function applyState(){
+    document.body.dataset.theme = state.theme;
+    document.getElementById('themeBtn').textContent = state.theme === 'dark' ? '切换浅色' : '切换深色';
+    var ids = { '0':'v0', 'a':'va', 'b':'vb', 'c':'vc' };
+    Object.keys(ids).forEach(function(k){
+      var el = document.getElementById(ids[k]);
+      el.style.display = (k === state.v) ? 'flex' : 'none';
+    });
+    tabs.forEach(function(t){ t.classList.toggle('active', t.dataset.v === state.v); });
+    document.getElementById('vcBar').style.display = (state.v === 'c') ? 'flex' : 'none';
+    // 离开方案 C 时关掉抽屉
+    if (state.v !== 'c') { closeSheet(); }
+    renderNotes();
+  }
+  tabs.forEach(function(t){
+    t.addEventListener('click', function(){ state.v = t.dataset.v; applyState(); });
+  });
+  document.getElementById('themeBtn').addEventListener('click', function(){
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    applyState();
+  });
+
+  applyState();
+
+  // 截图辅助：?v=b&open=1 直接进入编辑态，?v=c&open=1 直接打开抽屉
+  if (params.get('open') === '1') {
+    if (state.v === 'b') { openEditor(); }
+    if (state.v === 'c') {
+      vcCurrent.textContent = 'ABC-123';
+      vcInput.value = 'ABC-123';
+      syncVC();
+      vcSheet.classList.add('open');
+      vcScrim.classList.add('open');
+    }
+  }
+})();
+</script>
+</body>
+</html>
