@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,17 +16,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -54,17 +46,21 @@ import xyz.asitanokibou.player.core.DeepLink
 import xyz.asitanokibou.player.core.MovieWebUrls
 import xyz.asitanokibou.player.core.NetworkGate
 import xyz.asitanokibou.player.core.NetworkGateState
+import xyz.asitanokibou.player.core.normalizeFanCodeInput
+import xyz.asitanokibou.player.core.recentFanCodes
 import xyz.asitanokibou.player.data.MovieInfo
 import xyz.asitanokibou.player.data.MovieRepository
 import xyz.asitanokibou.player.download.DownloadManager
 import xyz.asitanokibou.player.download.DownloadStatus
 import xyz.asitanokibou.player.download.DownloadTask
+import xyz.asitanokibou.player.progress.PlayProgress
 import xyz.asitanokibou.player.progress.PlayProgressStore
 import xyz.asitanokibou.player.watchlater.WatchLaterEntry
 import xyz.asitanokibou.player.watchlater.WatchLaterStore
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
     playback: PlaybackController?,
@@ -96,7 +92,12 @@ internal fun HomeScreen(
     onOpenCastWeb: (String) -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
 ) {
-    var path by remember(initialPath) { mutableStateOf(initialPath) }
+    var fanCode by remember(initialPath) {
+        mutableStateOf(normalizeFanCodeInput(initialPath).ifEmpty { null })
+    }
+    // 换片抽屉与 ⋮ 操作菜单的展开状态(竖屏与分屏左栏共用同一套 toolbar)
+    var showFanCodeSheet by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
     // 移动数据闸门快照:是否计费 + 两级放行令牌。UI 只读这一份决定弹框/提示。
     val gateState = networkGate?.state?.collectAsState()?.value ?: remember { NetworkGateState() }
     // 深链/列表进入即自动播放(initialPath 非空);playback 异步就绪后触发,防重入。
@@ -105,11 +106,11 @@ internal fun HomeScreen(
     // 影片详情(列表/深链进入时按番号拉取);声明提前以便自动播放的 effect 闭包能引用
     var detail by remember(initialPath) { mutableStateOf<MovieInfo?>(null) }
     LaunchedEffect(playback, initialPath) {
-        val p = initialPath.trim()
+        val p = normalizeFanCodeInput(initialPath)
         if (playback != null && p.isNotEmpty() && !autoPlayed) {
             autoPlayed = true
             // 「自动播放」关闭时不 prepare:播放器保持 IDLE,只显示封面海报,
-            // 由用户点输入框上的「播放」按钮自己开始(手动播放不受该开关影响)。
+            // 由用户从 toolbar 番号打开换片抽屉提交开始(手动播放不受该开关影响)。
             // 移动数据下未放行时同样停在封面,但不算用户已决定 —— 点播放时还会再问一次「本次继续」。
             // 若播放器里还留着另一部影片(后台播放中收到深链/换片),先清空避免旧视频继续播。
             if (!autoPlay || gateState.playbackBlocked(p)) {
@@ -135,38 +136,35 @@ internal fun HomeScreen(
     val status = playbackState.status
     val error = playbackState.error
 
-    // 按当前输入的目录名(番号)拉取详情;initialPath 之外,用户手动改路径时也会重拉。
-    // 失败静默降级为 null。注意:与 onPlay 解耦——此处只负责把详情写入 detail,
-    // MediaItem 的初始元数据由 onPlay 显式传入,详情异步到达时由下方的 updateMetadata 兜底。
-    LaunchedEffect(path, movieRepository) {
-        val fanCode = path.trim().trim('/')
+    // 按当前番号拉取详情;换片后也会重拉。
+    // 失败静默降级为 null。注意:与开始播放解耦——此处只负责把详情写入 detail,
+    // MediaItem 的初始元数据由播放入口显式传入,详情异步到达时由下方的 updateMetadata 兜底。
+    LaunchedEffect(fanCode, movieRepository) {
         detail = null
-        if (fanCode.isNotEmpty()) {
-            detail = movieRepository?.detail(fanCode)
+        val code = fanCode
+        if (code != null) {
+            detail = movieRepository?.detail(code)
         }
     }
 
     // 详情异步就绪后回填到当前 media item:深链/列表进入时,自动播放的 effect 往往先于详情
-    // HTTP 响应触发,此时 metadata 还没拿到,通知就出不了封面;直接输入模式下,用户也可能
-    // 在详情到达前先点了播放。这里用 replaceMediaItem 保留播放位置地把 metadata 补上。
-    // 仅在 mediaId 与当前路径一致时回填(手动改路径后旧 detail 不应污染新视频)。
-    LaunchedEffect(playback, detail, path) {
-        val p = path.trim()
-        if (playback != null && p.isNotEmpty() && detail != null &&
-            playback.player.currentMediaItem?.mediaId == p
+    // HTTP 响应触发,此时 metadata 还没拿到,通知就出不了封面;换片模式下,用户也可能
+    // 在详情到达前先提交了播放。这里用 replaceMediaItem 保留播放位置地把 metadata 补上。
+    // 仅在 mediaId 与当前番号一致时回填(换片后旧 detail 不应污染新视频)。
+    LaunchedEffect(playback, detail, fanCode) {
+        val code = fanCode
+        if (playback != null && code != null && detail != null &&
+            playback.player.currentMediaItem?.mediaId == code
         ) {
-            playback.updateMetadata(p, detail)
+            playback.updateMetadata(code, detail)
         }
     }
 
     // 播放器空闲(未 prepare)时显示封面海报
     val idleCoverUrl = detail?.cover?.takeIf { playbackState.playbackState == Player.STATE_IDLE }
-    val fanCode = path.trim().ifBlank { null }
     // 播放器顶部标题
-    val playerTitle = if (detail?.title.isNullOrBlank()) {
-        fanCode
-    } else {
-        "$fanCode ${detail?.title}"
+    val playerTitle = fanCode?.let { code ->
+        if (detail?.title.isNullOrBlank()) code else "$code ${detail?.title}"
     }
 
     // 删除：与列表页同一条链路（确认框 -> 网盘删除，删遍所有账号 -> 同步删影片服务端记录）
@@ -180,7 +178,7 @@ internal fun HomeScreen(
     var pendingMeteredDownload by remember { mutableStateOf<String?>(null) }
     // 移动数据下未自动播放的常驻提示(不是一次性 Snackbar);autoPlay 本身关掉时不弹这个,
     // 那是用户自己选的,不是移动数据拦的。判定按当前路径的番号:放行令牌只对那部影片有效。
-    val meteredPlaybackHint = gateState.playbackBlocked(path) && autoPlay &&
+    val meteredPlaybackHint = gateState.playbackBlocked(fanCode) && autoPlay &&
         playbackState.playbackState == Player.STATE_IDLE
     val scope = rememberCoroutineScope()
 
@@ -192,15 +190,29 @@ internal fun HomeScreen(
         }
     }
 
-    fun startPlayback() {
-        val code = path.trim()
-        if (code.isEmpty() || playback == null) return
-        // 手动播放入口:计费网络且未放行 → 先问「本次继续 / 取消」
+    fun switchToFanCode(code: String) {
+        fanCode = code
+        detail = null
+        doStartPlayback(code)
+    }
+
+    /** 换片抽屉提交:规范化 → 空则忽略 → 与当前相同只关抽屉 → 更新番号并播放(计费网络先过闸门) */
+    fun submitFanCode(raw: String) {
+        val code = normalizeFanCodeInput(raw)
+        if (code.isEmpty()) return
+        showFanCodeSheet = false
+        if (code == fanCode) return
+        if (playback == null) {
+            fanCode = code
+            detail = null
+            return
+        }
+        // 手动播放入口:计费网络且未放行 → 先关抽屉再问「本次继续 / 取消」,确认前不算换片
         if (networkGate != null && !networkGate.canUseMeteredPlayback(code)) {
             pendingMeteredPlay = code
             return
         }
-        doStartPlayback(code)
+        switchToFanCode(code)
     }
 
     fun performDelete() {
@@ -328,8 +340,8 @@ internal fun HomeScreen(
         DownloadStatus.MISSING_SEGMENT -> "缺片待处理"
         DownloadStatus.COMPLETED -> "已下载"
     }
-    // 菜单项启用与下载入口一致:有番号、播放服务已连接、路径非空才允许入队
-    val downloadEnabled = fanCode != null && playback != null && path.isNotBlank()
+    // 菜单项启用与下载入口一致:有番号、播放服务已连接才允许入队
+    val downloadEnabled = fanCode != null && playback != null
 
     // 分享:优先分享 https 播放页(movie_web 的 play.html,任何聊天工具都能点开,页面在
     // Android 上会自动调起 hlspan:// 深链,调不起时降级网页播放);未配置影片信息服务地址时,
@@ -355,6 +367,11 @@ internal fun HomeScreen(
             }
         }
     }
+
+    // 最近观看:直接取观看进度(已按更新时间倒序),取前 6 个
+    val progressEntries by (playProgressStore?.entriesFlow?.collectAsState(initial = emptyList())
+        ?: remember { mutableStateOf(emptyList<PlayProgress>()) })
+    val recentCodes = remember(progressEntries) { recentFanCodes(progressEntries) }
 
     // 组合退出(推入设置页等)时暂停保留续播;离开播放页的 stop+clear 由 AppRoot 的 release() 负责。
     // 放行令牌**不在这里清**:播放页的组合会被锁屏/切后台等无关事件重建,而播放会话还活在
@@ -412,41 +429,33 @@ internal fun HomeScreen(
                                 .weight(1f)
                                 .fillMaxHeight(),
                         ) {
-                            ControlsPanel(
+                            PlayerToolbar(
+                                fanCode = fanCode,
+                                onBack = onBack,
+                                onFanCodeClick = { showFanCodeSheet = true },
+                                onMoreClick = { menuExpanded = true },
+                            )
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState()),
-                                path = path,
-                                onPathChange = { path = it },
-                                onPlay = { startPlayback() },
-                                onBack = onBack,
-                                onOpenSettings = onOpenSettings,
-                                hasToken = hasToken,
-                                playback = playback,
-                                status = status,
-                                error = error,
-                                meteredPlaybackHint = meteredPlaybackHint,
-                                watchLaterAdded = watchLaterAdded,
-                                watchLaterEnabled = watchLaterEnabled,
-                                onToggleWatchLater = { toggleWatchLater() },
-                                downloadMenuLabel = downloadMenuLabel,
-                                downloadEnabled = downloadEnabled,
-                                downloadTask = downloadTask,
-                                onDownloadClick = { enqueueDownload() },
-                                onOpenDownloads = onOpenDownloads,
-                                shareEnabled = shareEnabled,
-                                onShare = { sharePlayLink() },
-                                deleteEnabled = deleteEnabled,
-                                deleting = deleting,
-                                onDeleteClick = { pendingDelete = true },
-                            )
-                            detail?.let {
-                                Spacer(Modifier.height(12.dp))
-                                MovieDetailCard(
-                                    detail = it,
-                                    onCoverClick = { coverViewerUrl = it.cover ?: it.thumbnail },
-                                    onCastClick = onOpenCastWeb,
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(top = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                detail?.let {
+                                    MovieDetailCard(
+                                        detail = it,
+                                        onCoverClick = { coverViewerUrl = it.cover ?: it.thumbnail },
+                                        onCastClick = onOpenCastWeb,
+                                    )
+                                }
+                                StatusHints(
+                                    hasToken = hasToken,
+                                    playback = playback,
+                                    meteredPlaybackHint = meteredPlaybackHint,
+                                    status = status,
+                                    error = error,
                                 )
                             }
                         }
@@ -470,64 +479,20 @@ internal fun HomeScreen(
                         }
                     }
                 } else {
-                    // 竖屏布局:上半部分(顶部栏/输入框/详情卡)可滚动,播放器固定在下方、不参与滚动。
+                    // 竖屏布局:toolbar 和播放器固定在上方,详情卡与状态提示在下方可滚动。
                     // 播放器必须放在滚动容器之外:PlayerView 是 AndroidView,走 Compose interop,
                     // interop 只在 PointerEventPass.Final 把 ACTION_MOVE 转给 Android View;
                     // 一旦外层 verticalScroll 在 Main pass 消费了竖滑,PointerInteropFilter
                     // 会直接向 Android View 发 ACTION_CANCEL,GesturePlayerView 收不到 MOVE,
                     // 亮度/音量手势就几乎触发不了(横滑 seek 不受影响,因为页面不横滚)。
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                // fill = false:内容不足时按内容高度收缩,播放器紧贴详情卡不留空白;
-                                // 内容溢出时占满剩余空间并在内部滚动(播放器始终可见)
-                                .weight(1f, fill = false)
-                                .fillMaxWidth()
-                                // 分屏右栏(窄高约束)下上半部分可滚动,防止内容溢出
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ControlsPanel(
-                                modifier = Modifier.fillMaxWidth(),
-                                path = path,
-                                onPathChange = { path = it },
-                                onPlay = { startPlayback() },
-                                onBack = onBack,
-                                onOpenSettings = onOpenSettings,
-                                hasToken = hasToken,
-                                playback = playback,
-                                status = status,
-                                error = error,
-                                meteredPlaybackHint = meteredPlaybackHint,
-                                watchLaterAdded = watchLaterAdded,
-                                watchLaterEnabled = watchLaterEnabled,
-                                onToggleWatchLater = { toggleWatchLater() },
-                                downloadMenuLabel = downloadMenuLabel,
-                                downloadEnabled = downloadEnabled,
-                                downloadTask = downloadTask,
-                                onDownloadClick = { enqueueDownload() },
-                                onOpenDownloads = onOpenDownloads,
-                                shareEnabled = shareEnabled,
-                                onShare = { sharePlayLink() },
-                                deleteEnabled = deleteEnabled,
-                                deleting = deleting,
-                                onDeleteClick = { pendingDelete = true },
-                            )
-                            detail?.let {
-                                Spacer(Modifier.height(12.dp))
-                                MovieDetailCard(
-                                    detail = it,
-                                    onCoverClick = { coverViewerUrl = it.cover ?: it.thumbnail },
-                                    onCastClick = onOpenCastWeb,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.padding(4.dp))
+                    // 播放器横向贴住屏幕左右,外层 Column 不加整体水平内边距。
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        PlayerToolbar(
+                            fanCode = fanCode,
+                            onBack = onBack,
+                            onFanCodeClick = { showFanCodeSheet = true },
+                            onMoreClick = { menuExpanded = true },
+                        )
                         HlsPlayerView(
                             controller = playback?.player,
                             onToggleFullscreen = onToggleFullscreen,
@@ -539,16 +504,105 @@ internal fun HomeScreen(
                             title = playerTitle,
                             doubleTapToSeek = doubleTapToSeek,
                         )
+                        Column(
+                            modifier = Modifier
+                                // fill = false:内容不足时按内容高度收缩;内容溢出时占满剩余空间并在内部滚动
+                                .weight(1f, fill = false)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            detail?.let {
+                                MovieDetailCard(
+                                    detail = it,
+                                    onCoverClick = { coverViewerUrl = it.cover ?: it.thumbnail },
+                                    onCastClick = onOpenCastWeb,
+                                )
+                            }
+                            StatusHints(
+                                hasToken = hasToken,
+                                playback = playback,
+                                meteredPlaybackHint = meteredPlaybackHint,
+                                status = status,
+                                error = error,
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
+    // ⋮ 操作抽屉:稍后再看 / 下载 / 分享 / 删除 / 设置(竖屏与分屏左栏共用)
+    if (menuExpanded) {
+        ModalBottomSheet(onDismissRequest = { menuExpanded = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+            ) {
+                TextButton(
+                    onClick = {
+                        menuExpanded = false
+                        toggleWatchLater()
+                    },
+                    enabled = watchLaterEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (watchLaterAdded) "取消稍后再看" else "稍后再看") }
+                TextButton(
+                    onClick = {
+                        menuExpanded = false
+                        // 无任务 → 入队;有任务 → 跳下载管理页看进度/状态
+                        if (downloadTask == null) enqueueDownload() else onOpenDownloads()
+                    },
+                    enabled = downloadEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(downloadMenuLabel) }
+                TextButton(
+                    onClick = {
+                        menuExpanded = false
+                        sharePlayLink()
+                    },
+                    enabled = shareEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("分享") }
+                if (deleteEnabled) {
+                    TextButton(
+                        onClick = {
+                            menuExpanded = false
+                            pendingDelete = true
+                        },
+                        enabled = !deleting,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }
+                TextButton(
+                    onClick = {
+                        menuExpanded = false
+                        onOpenSettings()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("设置") }
+            }
+        }
+    }
+
+    // 换片底部抽屉
+    if (showFanCodeSheet) {
+        FanCodeSheet(
+            currentFanCode = fanCode,
+            recentFanCodes = recentCodes,
+            onDismiss = { showFanCodeSheet = false },
+            onSubmit = { submitFanCode(it) },
+        )
+    }
+
     // 删除确认框:与列表页共用同一组件
-    if (pendingDelete && fanCode != null) {
+    val deletingCode = fanCode
+    if (pendingDelete && deletingCode != null) {
         DeleteConfirmDialog(
-            fanCode = fanCode,
+            fanCode = deletingCode,
             onConfirm = {
                 pendingDelete = false
                 performDelete()
@@ -567,7 +621,7 @@ internal fun HomeScreen(
             onContinue = {
                 pendingMeteredPlay = null
                 networkGate?.allowPlaybackForSession(code)
-                doStartPlayback(code)
+                switchToFanCode(code)
             },
             onDismiss = { pendingMeteredPlay = null },
         )
@@ -585,133 +639,20 @@ internal fun HomeScreen(
     }
 }
 
-// 注意:本文件顶部已 import androidx.annotation.OptIn(用于 Media3 的 UnstableApi),
-// 这里必须用 kotlin.OptIn 全限定名启用 material3 实验 API
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ControlsPanel(
-    modifier: Modifier = Modifier,
-    path: String,
-    onPathChange: (String) -> Unit,
-    onPlay: () -> Unit,
-    onBack: () -> Unit,
-    onOpenSettings: () -> Unit,
+private fun StatusHints(
     hasToken: Boolean,
     playback: PlaybackController?,
-    status: String?,
-    error: String?,
     /** 计费网络下未自动播放:常驻提示,说明不是播不了,是要先问一句 */
     meteredPlaybackHint: Boolean,
-    watchLaterAdded: Boolean,
-    watchLaterEnabled: Boolean,
-    onToggleWatchLater: () -> Unit,
-    downloadMenuLabel: String,
-    downloadEnabled: Boolean,
-    downloadTask: DownloadTask?,
-    onDownloadClick: () -> Unit,
-    onOpenDownloads: () -> Unit,
-    shareEnabled: Boolean,
-    onShare: () -> Unit,
-    deleteEnabled: Boolean,
-    deleting: Boolean,
-    onDeleteClick: () -> Unit,
+    status: String?,
+    error: String?,
+    modifier: Modifier = Modifier,
 ) {
-    // 右上角 ⋮ 菜单:稍后再看 / 下载 / 删除 / 设置(仅在非全屏页显示,全屏由 HomeScreen 分支处理)
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onBack) { Text("← 返回") }
-            // 右上角 ⋮:弹出由下往上的操作抽屉(ModalBottomSheet),替代原 DropdownMenu
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
-            }
-        }
-
-        // 操作抽屉只在展开时组合(ModalBottomSheet 是窗口级浮层,不受上方滚动容器裁剪)
-        if (menuExpanded) {
-            ModalBottomSheet(onDismissRequest = { menuExpanded = false }) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp),
-                ) {
-                    TextButton(
-                        onClick = {
-                            menuExpanded = false
-                            onToggleWatchLater()
-                        },
-                        enabled = watchLaterEnabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (watchLaterAdded) "取消稍后再看" else "稍后再看") }
-                    TextButton(
-                        onClick = {
-                            menuExpanded = false
-                            // 无任务 → 入队;有任务 → 跳下载管理页看进度/状态
-                            if (downloadTask == null) onDownloadClick() else onOpenDownloads()
-                        },
-                        enabled = downloadEnabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(downloadMenuLabel) }
-                    TextButton(
-                        onClick = {
-                            menuExpanded = false
-                            onShare()
-                        },
-                        enabled = shareEnabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("分享") }
-                    if (deleteEnabled) {
-                        TextButton(
-                            onClick = {
-                                menuExpanded = false
-                                onDeleteClick()
-                            },
-                            enabled = !deleting,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("删除", color = MaterialTheme.colorScheme.error) }
-                    }
-                    TextButton(
-                        onClick = {
-                            menuExpanded = false
-                            onOpenSettings()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("设置") }
-                }
-            }
-        }
-
-        // 播放按钮放在输入框内部的右侧(trailingIcon 槽位)。
-        // 这样两者天然同高:M3 会把 trailing 内容在边框盒内垂直居中,按钮再高也不会把输入框撑高;
-        // 边框/圆角/label/焦点态全由输入框统一绘制,中间也不会有接缝。
-        // 注意 trailing 会被贴到输入框最右边缘,所以给按钮留 4dp 内缩,避免贴着边框。
-        OutlinedTextField(
-            value = path,
-            onValueChange = onPathChange,
-            label = { Text("媒体目录路径，例如 video1") },
-            singleLine = true,
-            trailingIcon = {
-                Button(
-                    onClick = onPlay,
-                    enabled = playback != null && path.isNotBlank(),
-                    shape = RoundedCornerShape(4.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.padding(4.dp),
-                ) {
-                    Text("播放")
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
         if (!hasToken) {
             Text(
                 "请先在「设置」中填写百度网盘 access_token",

@@ -138,4 +138,6 @@ dependencies {
     // 协程 / 序列化
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+
+    testImplementation(libs.junit)
 }
