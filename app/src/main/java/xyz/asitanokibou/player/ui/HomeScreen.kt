@@ -1,6 +1,7 @@
 package xyz.asitanokibou.player.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +76,8 @@ internal fun HomeScreen(
     autoPlay: Boolean,
     /** 移动数据闸门:null 表示不装闸门(行为与旧版一致) */
     networkGate: NetworkGate?,
+    /** 平板横屏:换片改用页内面板,避开 ModalBottomSheet 与横屏浮动键盘的遮挡 */
+    landscapeTablet: Boolean,
     /** 播放页全屏状态:由 AppRoot 持有(分屏时全屏需整屏盖住左栏,且避免组合槽位切换丢状态) */
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
@@ -96,6 +99,10 @@ internal fun HomeScreen(
     // 换片抽屉与 ⋮ 操作菜单的展开状态(竖屏与分屏左栏共用同一套 toolbar)
     var showFanCodeSheet by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    // 横屏平板的换片面板是页内面板:返回键先关面板,而不是退出播放页
+    BackHandler(enabled = landscapeTablet && showFanCodeSheet) {
+        showFanCodeSheet = false
+    }
     // 移动数据闸门快照:是否计费 + 两级放行令牌。UI 只读这一份决定弹框/提示。
     val gateState = networkGate?.state?.collectAsState()?.value ?: remember { NetworkGateState() }
     // 深链/列表进入即自动播放(initialPath 非空);playback 异步就绪后触发,防重入。
@@ -384,81 +391,110 @@ internal fun HomeScreen(
         }
     }
 
-    if (isFullscreen) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            HlsPlayerView(
-                controller = playback?.player,
-                onToggleFullscreen = onToggleFullscreen,
-                modifier = Modifier.fillMaxSize(),
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                idleCoverUrl = idleCoverUrl,
-                title = playerTitle,
-                isFullscreen = isFullscreen,
-                doubleTapToSeek = doubleTapToSeek,
-            )
-            // 全屏分支没有 Scaffold,切网提示要自己挂一个宿主才能看见
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-    } else {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-        ) { innerPadding ->
-            BoxWithConstraints(
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (isFullscreen) {
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
             ) {
-                val isWide = maxWidth > maxHeight
+                HlsPlayerView(
+                    controller = playback?.player,
+                    onToggleFullscreen = onToggleFullscreen,
+                    modifier = Modifier.fillMaxSize(),
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                    idleCoverUrl = idleCoverUrl,
+                    title = playerTitle,
+                    isFullscreen = isFullscreen,
+                    doubleTapToSeek = doubleTapToSeek,
+                )
+                // 全屏分支没有 Scaffold,切网提示要自己挂一个宿主才能看见
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        } else {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+            ) { innerPadding ->
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    val isWide = maxWidth > maxHeight
 
-                if (isWide) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Column(
+                    if (isWide) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            ) {
+                                PlayerToolbar(
+                                    fanCode = fanCode,
+                                    onBack = onBack,
+                                    onFanCodeClick = { showFanCodeSheet = true },
+                                    onMoreClick = { menuExpanded = true },
+                                )
+                                DetailsAndStatus(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(top = 12.dp),
+                                    detail = detail,
+                                    onOpenCover = { coverViewerUrl = it },
+                                    onCastClick = onOpenCastWeb,
+                                    hasToken = hasToken,
+                                    playback = playback,
+                                    meteredPlaybackHint = meteredPlaybackHint,
+                                    status = status,
+                                    error = error,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.4f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                HlsPlayerView(
+                                    controller = playback?.player,
+                                    onToggleFullscreen = onToggleFullscreen,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 9f),
+                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                                    idleCoverUrl = idleCoverUrl,
+                                    title = playerTitle,
+                                    doubleTapToSeek = doubleTapToSeek,
+                                )
+                            }
+                        }
+                    } else {
+                        // 竖屏布局:toolbar 和播放器固定在上方,详情卡与状态提示在下方可滚动。
+                        // 播放器必须放在滚动容器之外:PlayerView 是 AndroidView,走 Compose interop,
+                        // interop 只在 PointerEventPass.Final 把 ACTION_MOVE 转给 Android View;
+                        // 一旦外层 verticalScroll 在 Main pass 消费了竖滑,PointerInteropFilter
+                        // 会直接向 Android View 发 ACTION_CANCEL,GesturePlayerView 收不到 MOVE,
+                        // 亮度/音量手势就几乎触发不了(横滑 seek 不受影响,因为页面不横滚)。
+                        // 播放器横向贴住屏幕左右,外层 Column 不加整体水平内边距。
+                        Column(modifier = Modifier.fillMaxSize()) {
                             PlayerToolbar(
                                 fanCode = fanCode,
                                 onBack = onBack,
                                 onFanCodeClick = { showFanCodeSheet = true },
                                 onMoreClick = { menuExpanded = true },
                             )
-                            DetailsAndStatus(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(top = 12.dp),
-                                detail = detail,
-                                onOpenCover = { coverViewerUrl = it },
-                                onCastClick = onOpenCastWeb,
-                                hasToken = hasToken,
-                                playback = playback,
-                                meteredPlaybackHint = meteredPlaybackHint,
-                                status = status,
-                                error = error,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1.4f)
-                                .fillMaxHeight(),
-                            contentAlignment = Alignment.Center,
-                        ) {
                             HlsPlayerView(
                                 controller = playback?.player,
                                 onToggleFullscreen = onToggleFullscreen,
@@ -470,53 +506,35 @@ internal fun HomeScreen(
                                 title = playerTitle,
                                 doubleTapToSeek = doubleTapToSeek,
                             )
+                            DetailsAndStatus(
+                                modifier = Modifier
+                                    // fill = false:内容不足时按内容高度收缩;内容溢出时占满剩余空间并在内部滚动
+                                    .weight(1f, fill = false)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(12.dp),
+                                detail = detail,
+                                onOpenCover = { coverViewerUrl = it },
+                                onCastClick = onOpenCastWeb,
+                                hasToken = hasToken,
+                                playback = playback,
+                                meteredPlaybackHint = meteredPlaybackHint,
+                                status = status,
+                                error = error,
+                            )
                         }
-                    }
-                } else {
-                    // 竖屏布局:toolbar 和播放器固定在上方,详情卡与状态提示在下方可滚动。
-                    // 播放器必须放在滚动容器之外:PlayerView 是 AndroidView,走 Compose interop,
-                    // interop 只在 PointerEventPass.Final 把 ACTION_MOVE 转给 Android View;
-                    // 一旦外层 verticalScroll 在 Main pass 消费了竖滑,PointerInteropFilter
-                    // 会直接向 Android View 发 ACTION_CANCEL,GesturePlayerView 收不到 MOVE,
-                    // 亮度/音量手势就几乎触发不了(横滑 seek 不受影响,因为页面不横滚)。
-                    // 播放器横向贴住屏幕左右,外层 Column 不加整体水平内边距。
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        PlayerToolbar(
-                            fanCode = fanCode,
-                            onBack = onBack,
-                            onFanCodeClick = { showFanCodeSheet = true },
-                            onMoreClick = { menuExpanded = true },
-                        )
-                        HlsPlayerView(
-                            controller = playback?.player,
-                            onToggleFullscreen = onToggleFullscreen,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f),
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                            idleCoverUrl = idleCoverUrl,
-                            title = playerTitle,
-                            doubleTapToSeek = doubleTapToSeek,
-                        )
-                        DetailsAndStatus(
-                            modifier = Modifier
-                                // fill = false:内容不足时按内容高度收缩;内容溢出时占满剩余空间并在内部滚动
-                                .weight(1f, fill = false)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp),
-                            detail = detail,
-                            onOpenCover = { coverViewerUrl = it },
-                            onCastClick = onOpenCastWeb,
-                            hasToken = hasToken,
-                            playback = playback,
-                            meteredPlaybackHint = meteredPlaybackHint,
-                            status = status,
-                            error = error,
-                        )
                     }
                 }
             }
+        }
+        // 横屏平板:换片面板叠在页面上方(播放器保持组合),底部抽屉仅在非横屏平板使用
+        if (!isFullscreen && landscapeTablet && showFanCodeSheet) {
+            FanCodePanel(
+                currentFanCode = fanCode,
+                recentFanCodes = recentCodes,
+                onDismiss = { showFanCodeSheet = false },
+                onSubmit = { submitFanCode(it) },
+            )
         }
     }
 
@@ -574,8 +592,8 @@ internal fun HomeScreen(
         }
     }
 
-    // 换片底部抽屉
-    if (showFanCodeSheet) {
+    // 换片底部抽屉(横屏平板改用 FanCodePanel)
+    if (showFanCodeSheet && !landscapeTablet) {
         FanCodeSheet(
             currentFanCode = fanCode,
             recentFanCodes = recentCodes,

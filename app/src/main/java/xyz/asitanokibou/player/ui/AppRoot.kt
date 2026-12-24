@@ -159,6 +159,7 @@ fun AppRoot(
                     doubleTapToSeek = config.doubleTapToSeek,
                     autoPlay = config.autoPlay,
                     networkGate = networkGate,
+                    landscapeTablet = landscapeTablet,
                     isFullscreen = playFullscreen,
                     onToggleFullscreen = { playFullscreen = !playFullscreen },
                     onBack = { exitPlay() },
