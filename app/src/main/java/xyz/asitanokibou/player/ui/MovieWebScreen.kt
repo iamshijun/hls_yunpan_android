@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,6 +62,22 @@ internal fun MovieWebScreen(
     splitMode: Boolean = false,
     /** 网页是否处于前台(可交互):被播放页/设置页覆盖时(常驻槽)为 false,禁用返回键 */
     isTop: Boolean = true,
+) {
+    // 左栏常驻槽里 Screen.Web 的调用点位置固定:url 改变(如详情卡点演员带上 ?cast=)
+    // 不会重建 AndroidView,而 factory 只跑一次 WebView 就停在本页旧地址上。
+    // 按 url 做 key,换地址时销毁旧 WebView 并整棵子树重置。
+    key(url) {
+        MovieWebContent(url, onBack, onOpenPlay, splitMode, isTop)
+    }
+}
+
+@Composable
+private fun MovieWebContent(
+    url: String,
+    onBack: () -> Unit,
+    onOpenPlay: (String) -> Unit,
+    splitMode: Boolean,
+    isTop: Boolean,
 ) {
     val webRef = remember { WebViewRef() }
     var loading by remember { mutableStateOf(true) }
