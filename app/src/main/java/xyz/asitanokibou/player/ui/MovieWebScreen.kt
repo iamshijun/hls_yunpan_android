@@ -1,5 +1,6 @@
 package xyz.asitanokibou.player.ui
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -34,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import xyz.asitanokibou.player.core.DeepLink
@@ -80,6 +82,7 @@ private fun MovieWebContent(
     isTop: Boolean,
 ) {
     val webRef = remember { WebViewRef() }
+    val context = LocalContext.current
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf<String?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -131,6 +134,11 @@ private fun MovieWebContent(
                     },
                     enabled = !loading,
                 ) { Text("刷新") }
+                // 个别站点在 WebView 里请求不了(如 missav.ai 的 TLS 握手被对端 reset,
+                // 系统浏览器正常):用户可随时把当前页面改到系统浏览器打开
+                TextButton(
+                    onClick = { openInSystemBrowser(context, webRef.view?.url ?: url) },
+                ) { Text("在浏览器打开") }
             }
             Box(
                 modifier = Modifier
@@ -266,6 +274,18 @@ private fun openExternallyIfCustomScheme(
     } catch (e: Exception) {
         Log.w(TAG, "无法处理外部链接 $url: ${e.message}")
         true
+    }
+}
+
+/** 用系统浏览器打开当前页面;非 http(s) 地址不处理。 */
+private fun openInSystemBrowser(context: Context, url: String) {
+    val uri = Uri.parse(url)
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (e: Exception) {
+        Log.w(TAG, "无法用浏览器打开 $url: ${e.message}")
     }
 }
 
