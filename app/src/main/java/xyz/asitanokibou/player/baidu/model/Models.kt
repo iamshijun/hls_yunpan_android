@@ -24,6 +24,17 @@ data class BaiduFile(
     val isdir: Int = 0,
     @SerialName("server_filename") val serverFilename: String = "",
     val size: Long = 0,
+    /** 服务端修改时间（秒）；search 接口的条目带它，搜索结果按时间排序用 */
+    @SerialName("server_mtime") val serverMtime: Long = 0,
+)
+
+/** search 接口响应（list 元素与 list 接口同结构） */
+@Serializable
+data class SearchFileResponse(
+    val errno: Int = -1,
+    val errmsg: String? = null,
+    val list: List<BaiduFile> = emptyList(),
+    @SerialName("has_more") val hasMore: Int = 0,
 )
 
 @Serializable

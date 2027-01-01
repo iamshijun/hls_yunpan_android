@@ -23,6 +23,7 @@ import xyz.asitanokibou.player.baidu.model.BaiduFile
 import xyz.asitanokibou.player.baidu.model.FileListResponse
 import xyz.asitanokibou.player.baidu.model.FileManagerResponse
 import xyz.asitanokibou.player.baidu.model.FileMetasResponse
+import xyz.asitanokibou.player.baidu.model.SearchFileResponse
 
 /**
  * 百度网盘客户端。
@@ -121,6 +122,54 @@ class BaiduYunClient(
             throw BaiduApiException("获取文件列表失败: errno=${resp.errno} ${resp.errmsg}", resp.errno)
         }
         return resp.list
+    }
+
+    /**
+     * 翻页搜索并去重:百度 search 接口一次最多给一页,这里按 page 递增直到空页、短页
+     * 或连续一页没有新条目(接口忽略 page 时不会死循环),最多 [maxPages] 页。
+     * 任一页 errno != 0 即抛 [BaiduApiException]。
+     */
+    suspend fun searchFilesAll(
+        key: String,
+        dir: String,
+        recursion: Int = 1,
+        pageSize: Int = SEARCH_PAGE_SIZE,
+        maxPages: Int = SEARCH_MAX_PAGES,
+    ): List<BaiduFile> {
+        val all = mutableListOf<BaiduFile>()
+        // 按 path 或 fsId 去重:接口翻页重叠、或忽略 page 时重复返回同一批
+        val seen = HashSet<Any>()
+        for (page in 1..maxPages) {
+            val token = requireToken()
+            val text = http.get(LIST_URL) {
+                parameter("method", "search")
+                parameter("key", key)
+                parameter("dir", dir)
+                parameter("recursion", recursion)
+                parameter("page", page)
+                parameter("size", pageSize)
+                parameter("access_token", token)
+                header(HttpHeaders.UserAgent, WEB_UA)
+            }.bodyAsText()
+
+            val resp = json.decodeFromString<SearchFileResponse>(text)
+            if (resp.errno != 0) {
+                Log.e(TAG, "搜索文件失败: errno=${resp.errno} ${resp.errmsg} (page=$page)")
+                throw BaiduApiException("搜索文件失败: errno=${resp.errno} ${resp.errmsg}", resp.errno)
+            }
+            val pageFiles = resp.list
+            if (pageFiles.isEmpty()) break
+            var newCount = 0
+            for (item in pageFiles) {
+                val ident: Any = item.path.ifBlank { item.fsId }
+                if (!seen.add(ident)) continue
+                all.add(item)
+                newCount++
+            }
+            if (pageFiles.size < pageSize || newCount == 0) break
+        }
+        Log.i(TAG, "搜索 [$dir / $key] 共 ${all.size} 条")
+        return all
     }
 
     /**
@@ -327,6 +376,10 @@ class BaiduYunClient(
 
         /** 一次 `filemetas` 带多少个 fsid(实测 120 个仍是一次 RTT,取 100 留余量) */
         private const val FETCH_BATCH = 100
+
+        /** search 接口单页条数与最多翻页数(与 cloud 模式一致,去重后上限约 1000 条) */
+        private const val SEARCH_PAGE_SIZE = 50
+        private const val SEARCH_MAX_PAGES = 20
 
         /** 直链缓存有效期:直链自带 expires,保守取 20 分钟 */
         private const val LINK_TTL_MS = 20 * 60_000L

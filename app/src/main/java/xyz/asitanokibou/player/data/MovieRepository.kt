@@ -37,6 +37,33 @@ class MovieRepository(
             desc = if (desc) 1 else 0,
         ).filter { it.isdir == 1 }
 
+    /**
+     * 按目录名(番号)搜索影片根目录下的直接子目录,只走首选账号。
+     *
+     * 百度 search 接口会递归命中文件和子目录,这里只留根下直接子目录、
+     * 目录名包含关键词(忽略大小写)的条目,按番号去重并保持首次出现顺序。
+     */
+    suspend fun searchDirectories(query: String): List<BaiduFile> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val qLow = q.lowercase()
+        val seen = HashSet<String>()
+        val out = mutableListOf<BaiduFile>()
+        val hits = baidu.searchFilesAll(key = q, dir = HlsPaths.BAIDU_MEDIA_ROOT, recursion = 1)
+        for (item in hits) {
+            if (item.isdir != 1) continue
+            val name = item.serverFilename
+            if (name.isEmpty()) continue
+            // 接口没给 path 时按目录名补回根下路径,父目录校验因此同样成立
+            val path = item.path.ifBlank { "${HlsPaths.BAIDU_MEDIA_ROOT}/$name" }
+            if (path.trimEnd('/').substringBeforeLast('/', "") != HlsPaths.BAIDU_MEDIA_ROOT) continue
+            if (!name.lowercase().contains(qLow)) continue
+            if (!seen.add(name)) continue
+            out.add(if (path == item.path) item else item.copy(path = path))
+        }
+        return out
+    }
+
     /** 按番号批量查影片详情;未配置服务时返回空 map */
     suspend fun movieInfo(fanCodes: List<String>): Map<String, MovieInfo> =
         movieInfoClient?.findByFanCodes(fanCodes) ?: emptyMap()

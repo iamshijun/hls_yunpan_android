@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云盘目录列表 · 去掉大小排序 + 搜索 · 交互方案原型</title>
+<style>
+  body[data-theme="light"]{
+    --primary:#6750A4; --on-primary:#FFFFFF; --primary-container:#EADDFF; --on-primary-container:#21005D;
+    --surface:#FEF7FF; --surface-container:#F3EDF7; --surface-container-high:#ECE6F0; --surface-container-highest:#E6E0E9;
+    --on-surface:#1D1B20; --on-surface-variant:#49454F; --outline:#79747E; --outline-variant:#CAC4D0;
+    --surface-variant:#E7E0EC; --error:#B3261E; --scrim:rgba(0,0,0,.32); --stage:#DED8E1;
+    --disabled-bg:rgba(29,27,32,.12); --disabled-fg:rgba(29,27,32,.38);
+    --snack:#322F35; --snack-fg:#F5EFF7; --device-border:#1D1B20; --mark:rgba(103,80,164,.22);
+  }
+  body[data-theme="dark"]{
+    --primary:#D0BCFF; --on-primary:#381E72; --primary-container:#4F378B; --on-primary-container:#EADDFF;
+    --surface:#141218; --surface-container:#211F26; --surface-container-high:#2B2930; --surface-container-highest:#36343B;
+    --on-surface:#E6E0E9; --on-surface-variant:#CAC4D0; --outline:#938F99; --outline-variant:#49454F;
+    --surface-variant:#49454F; --error:#F2B8B5; --scrim:rgba(0,0,0,.5); --stage:#0F0D13;
+    --disabled-bg:rgba(230,224,233,.12); --disabled-fg:rgba(230,224,233,.38);
+    --snack:#E6E0E9; --snack-fg:#322F35; --device-border:#49454F; --mark:rgba(208,188,255,.24);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0}
+  body{
+    font-family:-apple-system,"Roboto","PingFang SC","Noto Sans SC",system-ui,sans-serif;
+    background:var(--stage); color:var(--on-surface);
+    min-height:100vh; display:flex; flex-direction:column; align-items:center;
+    transition:background .2s;
+  }
+  .mono{font-family:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace; font-variant-numeric:tabular-nums}
+  svg{display:block}
+
+  /* ---------- 外部切换工具条（不属于 App 界面） ---------- */
+  .toolbar{
+    position:sticky; top:0; z-index:50; width:100%;
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center;
+    padding:14px 18px; background:var(--surface); border-bottom:1px solid var(--outline-variant);
+  }
+  .tabs{display:flex; gap:6px; flex-wrap:wrap}
+  .tab{
+    border:1px solid var(--outline-variant); background:transparent; color:var(--on-surface);
+    border-radius:999px; padding:8px 16px; font-size:14px; cursor:pointer; font-family:inherit;
+  }
+  .tab.active{background:var(--primary); color:var(--on-primary); border-color:var(--primary)}
+  .theme-btn{
+    border:1px solid var(--outline-variant); background:transparent; color:var(--on-surface);
+    border-radius:999px; padding:8px 14px; font-size:14px; cursor:pointer; font-family:inherit;
+  }
+  .hint{font-size:12px; color:var(--on-surface-variant); width:100%; text-align:center; margin-top:-2px}
+
+  /* ---------- 手机外壳 ---------- */
+  .stage-wrap{padding:26px 16px 48px; display:flex; flex-direction:column; align-items:center; gap:16px}
+  .phone{
+    width:390px; height:844px; border-radius:44px; background:var(--surface);
+    border:10px solid var(--device-border); box-shadow:0 24px 60px rgba(0,0,0,.28);
+    overflow:hidden; position:relative; display:flex; flex-direction:column;
+    transition:background .2s,border-color .2s;
+  }
+  .statusbar{
+    height:28px; flex:none; display:flex; align-items:center; justify-content:space-between;
+    padding:0 22px; font-size:12px; font-weight:600; color:var(--on-surface);
+  }
+  .statusbar .icons{display:flex; gap:5px; align-items:center; opacity:.9}
+  .statusbar .bar{width:14px; height:8px; border:1.5px solid currentColor; border-radius:2px; position:relative}
+  .statusbar .bar::after{content:""; position:absolute; inset:1px; right:4px; background:currentColor; border-radius:1px}
+
+  .app{flex:1; display:flex; flex-direction:column; min-height:0; position:relative}
+
+  /* ---------- 共用组件：标题行 / 返回 / 图标按钮 ---------- */
+  .vhead{display:flex; align-items:center; gap:8px; padding:8px 8px 8px 6px; flex:none}
+  .back-btn{
+    display:flex; align-items:center; gap:2px; background:transparent; border:none; cursor:pointer;
+    color:var(--on-surface); font-family:inherit; font-size:14px; font-weight:500;
+    padding:10px 12px 10px 10px; border-radius:999px; min-height:40px; white-space:nowrap;
+  }
+  .back-btn:hover{background:var(--surface-container)}
+  .vtitle{font-size:20px; font-weight:500; margin:0; line-height:1.2; flex:1; min-width:0;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .icon-btn{
+    width:40px; height:40px; flex:none; border-radius:999px; border:none; background:transparent;
+    display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--on-surface);
+  }
+  .icon-btn:hover{background:var(--surface-container)}
+
+  /* 搜索输入框（胶囊） */
+  .field{
+    display:flex; align-items:center; gap:6px; height:48px; flex:1; min-width:0;
+    border-radius:24px; background:var(--surface-container-high); padding:0 4px 0 14px;
+  }
+  .field .lead{color:var(--on-surface-variant); flex:none; display:flex}
+  .field input{
+    flex:1; border:none; outline:none; background:transparent; color:var(--on-surface);
+    font-family:inherit; font-size:15px; min-width:0;
+  }
+  .field input::placeholder{color:var(--on-surface-variant)}
+  .clear{
+    width:36px; height:36px; flex:none; border:none; border-radius:999px; background:transparent;
+    color:var(--on-surface-variant); display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .clear:hover{background:var(--surface-container-highest)}
+  .clear.hidden{visibility:hidden}
+
+  /* 排序条（只有时间和名称，没有大小） */
+  .sortbar{display:flex; align-items:center; gap:8px; padding:0 16px 4px; flex:none}
+  .fchip{
+    height:32px; padding:0 14px; border-radius:8px; border:1px solid var(--outline-variant);
+    background:transparent; color:var(--on-surface); font-family:inherit; font-size:13px; cursor:pointer;
+  }
+  .fchip.selected{background:var(--primary-container); color:var(--on-primary-container); border-color:transparent}
+  .fchip:hover{background:var(--surface-container-high)}
+  .fchip.selected:hover{background:var(--primary-container)}
+  .dirbtn{
+    margin-left:auto; border:none; background:transparent; color:var(--primary);
+    font-family:inherit; font-size:13px; font-weight:500; cursor:pointer; padding:8px 10px; border-radius:999px;
+  }
+  .dirbtn:hover{background:var(--surface-container)}
+
+  /* 滚动主体 + 列表卡片 */
+  .vbody{flex:1; min-height:0; overflow-y:auto; padding:4px 16px 16px; display:flex; flex-direction:column; gap:8px}
+  .summary{
+    font-size:12px; color:var(--on-surface-variant); padding:4px 2px 2px;
+    display:flex; align-items:center; gap:6px;
+  }
+  .summary .grow{flex:1}
+  .summary .link{color:var(--primary); font-weight:500; cursor:pointer; background:none; border:none; font-family:inherit; font-size:12px; padding:4px 6px; border-radius:6px}
+  .summary .link:hover{background:var(--surface-container)}
+
+  .card{
+    display:flex; align-items:center; gap:10px; padding:14px 16px; border-radius:10px;
+    background:var(--surface-container-low, var(--surface-container)); /* M3 card 近似 */
+    background:var(--surface-container); cursor:pointer; flex:none;
+    border:none; text-align:left; font-family:inherit; color:inherit; width:100%;
+  }
+  .card:hover{background:var(--surface-container-high)}
+  .card-main{min-width:0; flex:1; display:flex; flex-direction:column; gap:3px}
+  .card-title{font-size:16px; font-weight:500; line-height:1.3; color:var(--on-surface);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .card-sub{font-size:12px; color:var(--on-surface-variant); line-height:1.4;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .card-sub .kind{color:var(--primary); font-weight:500}
+  .play{color:var(--primary); font-size:14px; font-weight:500; flex:none}
+  mark{background:var(--mark); color:inherit; border-radius:2px; padding:0 1px}
+
+  /* 状态：加载 / 空 / 错误 */
+  .center-box{
+    flex:1; min-height:260px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; color:var(--on-surface-variant); font-size:13px; text-align:center; padding:24px;
+  }
+  .spinner{
+    width:28px; height:28px; border-radius:50%; border:3px solid var(--surface-variant);
+    border-top-color:var(--primary); animation:spin .8s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .errbox{color:var(--error); font-size:13px; padding:12px 4px; display:flex; flex-direction:column; gap:8px; align-items:flex-start}
+  .retry{
+    height:34px; padding:0 14px; border-radius:999px; border:1px solid var(--outline-variant);
+    background:transparent; color:var(--on-surface); font-family:inherit; font-size:13px; cursor:pointer;
+  }
+  .retry:hover{background:var(--surface-container-high)}
+  .end{font-size:12px; color:var(--on-surface-variant); text-align:center; padding:14px 0}
+
+  /* 最近搜索 chips / 范围切换（方案 C） */
+  .recent-label{font-size:12px; color:var(--on-surface-variant); padding:6px 2px 0}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; padding:0 2px}
+  .chip{
+    height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--outline-variant);
+    background:transparent; color:var(--on-surface); font-family:inherit; font-size:13px; cursor:pointer;
+    display:flex; align-items:center; gap:6px;
+  }
+  .chip:hover{background:var(--surface-container-high)}
+  .seg{display:flex; background:var(--surface-container-high); border-radius:999px; padding:3px; gap:2px}
+  .seg-btn{
+    flex:1; height:32px; border:none; border-radius:999px; background:transparent; color:var(--on-surface-variant);
+    font-family:inherit; font-size:12px; cursor:pointer;
+  }
+  .seg-btn.on{background:var(--primary-container); color:var(--on-primary-container); font-weight:500}
+
+  /* 方案 C：独立搜索页覆盖层 */
+  .page{
+    position:absolute; inset:0; background:var(--surface); z-index:20;
+    display:flex; flex-direction:column;
+    transform:translateY(100%); transition:transform .22s cubic-bezier(.2,.8,.2,1);
+  }
+  .page.open{transform:translateY(0)}
+  .page-head{display:flex; align-items:center; gap:4px; padding:8px 12px 8px 6px; flex:none}
+  .scope-row{padding:0 16px 6px; flex:none}
+
+  /* snackbar */
+  .snack{
+    position:absolute; left:14px; right:14px; bottom:18px; z-index:40;
+    background:var(--snack); color:var(--snack-fg); border-radius:6px; padding:14px 16px;
+    font-size:13px; box-shadow:0 4px 12px rgba(0,0,0,.25);
+    opacity:0; transform:translateY(8px); transition:all .18s ease; pointer-events:none;
+  }
+  .snack.show{opacity:1; transform:translateY(0)}
+
+  /* 顶部返回/标题在方案 A 里占一行 */
+  .variant{display:none; flex:1; min-height:0; flex-direction:column}
+  .variant.on{display:flex}
+
+  /* 方案 B：搜索态标题行 */
+  .b-fieldrow{display:none; align-items:center; gap:4px; padding:8px 8px 8px 6px; flex:none}
+  .b-fieldrow .field{height:44px}
+  .variant.b-searching .b-fieldrow{display:flex}
+  .variant.b-searching .vhead{display:none}
+  .variant.b-searching .sortbar{display:none}
+
+  /* ---------- 底部说明 ---------- */
+  .notes{max-width:660px; padding:0 20px 60px; color:var(--on-surface-variant); font-size:13px; line-height:1.65}
+  .notes h2{font-size:14px; color:var(--on-surface); margin:0 0 6px}
+  .notes p{margin:0 0 8px}
+  .notes code{font-family:ui-monospace,Menlo,monospace; font-size:12px}
+  .notes ul{margin:0; padding-left:18px}
+  .notes li{margin-bottom:4px}
+</style>
+</head>
+<body data-theme="light">
+
+<div class="toolbar">
+  <div class="tabs" id="tabs">
+    <button class="tab" data-v="a">方案 A 常驻搜索框</button>
+    <button class="tab" data-v="b">方案 B 标题栏搜索</button>
+    <button class="tab" data-v="c">方案 C 独立搜索页</button>
+  </div>
+  <button class="theme-btn" id="themeBtn">切换深色</button>
+  <div class="hint">可点击原型：试试输入 ssis / 字幕 / playlist / abc（无结果）/ err（出错），以及清除和返回。切换上方方案对比。</div>
+</div>
+
+<div class="stage-wrap">
+  <div class="phone" id="phone">
+    <div class="statusbar">
+      <span>12:30</span>
+      <div class="icons">
+        <svg width="14" height="12" viewBox="0 0 14 12" fill="currentColor"><path d="M7 10.5 4.8 8.3a3.1 3.1 0 0 1 4.4 0L7 10.5Zm0-3.8a5.4 5.4 0 0 0-3.8 1.6L1.8 6.9a7.4 7.4 0 0 1 10.4 0l-1.4 1.4A5.4 5.4 0 0 0 7 6.7Z"/></svg>
+        <span class="bar"></span>
+      </div>
+    </div>
+
+    <div class="app">
+
+      <!-- ===================== 方案 A：常驻搜索框 ===================== -->
+      <div class="variant" id="va">
+        <div class="vhead">
+          <button class="back-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            返回
+          </button>
+          <h1 class="vtitle">视频目录列表</h1>
+        </div>
+        <div style="padding:0 16px 8px; flex:none">
+          <div class="field">
+            <span class="lead">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </span>
+            <input id="vaInput" placeholder="搜索目录名或文件名，如 SSIS" spellcheck="false" autocomplete="off" aria-label="搜索">
+            <button class="clear hidden" id="vaClear" aria-label="清除">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm3.5 12.1-1.4 1.4L12 13.4l-2.1 2.1-1.4-1.4L10.6 12 8.5 9.9l1.4-1.4L12 10.6l2.1-2.1 1.4 1.4L13.4 12l2.1 2.1Z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="sortbar" id="vaSort">
+          <button class="fchip selected" data-order="time">时间</button>
+          <button class="fchip" data-order="name">名称</button>
+          <button class="dirbtn" id="vaDir">↓ 降序</button>
+        </div>
+        <div class="vbody" id="vaBody"></div>
+      </div>
+
+      <!-- ===================== 方案 B：标题栏搜索 ===================== -->
+      <div class="variant" id="vb">
+        <div class="vhead">
+          <button class="back-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            返回
+          </button>
+          <h1 class="vtitle">视频目录列表</h1>
+          <button class="icon-btn" id="vbSearchBtn" aria-label="搜索">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+        </div>
+        <div class="b-fieldrow" id="vbFieldRow">
+          <button class="icon-btn" id="vbExit" aria-label="退出搜索">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+          </button>
+          <div class="field">
+            <input id="vbInput" placeholder="搜索目录名或文件名，如 SSIS" spellcheck="false" autocomplete="off" aria-label="搜索">
+            <button class="clear hidden" id="vbClear" aria-label="清除">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm3.5 12.1-1.4 1.4L12 13.4l-2.1 2.1-1.4-1.4L10.6 12 8.5 9.9l1.4-1.4L12 10.6l2.1-2.1 1.4 1.4L13.4 12l2.1 2.1Z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="sortbar" id="vbSort">
+          <button class="fchip selected" data-order="time">时间</button>
+          <button class="fchip" data-order="name">名称</button>
+          <button class="dirbtn" id="vbDir">↓ 降序</button>
+        </div>
+        <div class="vbody" id="vbBody"></div>
+      </div>
+
+      <!-- ===================== 方案 C：独立搜索页 ===================== -->
+      <div class="variant" id="vc">
+        <div class="vhead">
+          <button class="back-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            返回
+          </button>
+          <h1 class="vtitle">视频目录列表</h1>
+          <button class="icon-btn" id="vcSearchBtn" aria-label="搜索">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+        </div>
+        <div class="sortbar">
+          <button class="fchip selected">时间</button>
+          <button class="fchip">名称</button>
+          <button class="dirbtn">↓ 降序</button>
+        </div>
+        <div class="vbody" id="vcListBody"></div>
+
+        <!-- 独立搜索页 -->
+        <div class="page" id="vcPage">
+          <div class="page-head">
+            <button class="icon-btn" id="vcBack" aria-label="返回列表">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            </button>
+            <div class="field">
+              <span class="lead">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              </span>
+              <input id="vcInput" placeholder="搜索目录名或文件名，如 SSIS" spellcheck="false" autocomplete="off" aria-label="搜索">
+              <button class="clear hidden" id="vcClear" aria-label="清除">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm3.5 12.1-1.4 1.4L12 13.4l-2.1 2.1-1.4-1.4L10.6 12 8.5 9.9l1.4-1.4L12 10.6l2.1-2.1 1.4 1.4L13.4 12l2.1 2.1Z"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="scope-row">
+            <div class="seg" id="vcSeg">
+              <button class="seg-btn on" data-scope="dir">仅目录名</button>
+              <button class="seg-btn" data-scope="all">含目录内文件</button>
+            </div>
+          </div>
+          <div class="vbody" id="vcBody"></div>
+        </div>
+      </div>
+
+      <div class="snack" id="snack"></div>
+    </div>
+  </div>
+
+  <div class="notes" id="notes"></div>
+</div>
+
+<script>
+(function(){
+  var params = new URLSearchParams(location.search);
+  var state = { v: params.get('v') || 'a', theme: params.get('dark') === '1' ? 'dark' : 'light' };
+
+  /* ---------- 模拟数据与搜索（模拟百度网盘 search 接口） ---------- */
+  var MEDIA_ROOT = '/apps/hls-pan/movies';
+
+  var MOVIES = [
+    { code:'SSIS-001', title:'新人教师的第一堂课', casts:'演员A, 演员B', files:['playlist.m3u8','media.ts','cover.jpg'] },
+    { code:'SSIS-002', title:'周末的约定',         casts:'演员C',        files:['playlist.m3u8','media.ts'] },
+    { code:'IPX-123',  title:'雨夜的咖啡馆',       casts:'演员D, 演员E', files:['playlist.m3u8','media.ts','cover.jpg'] },
+    { code:'MIDE-789', title:'毕业旅行的秘密',     casts:'演员F',        files:['playlist.m3u8','media.ts','中文字幕.srt'] },
+    { code:'SONE-456', title:'隔壁的房间',         casts:'演员G',        files:['playlist.m3u8','media.ts'] },
+    { code:'START-001',title:'第一场雪',           casts:'演员H',        files:['playlist.m3u8','media.ts'] },
+    { code:'CAWD-234', title:'夏日的回信',         casts:'演员I',        files:['playlist.m3u8','media.ts'] },
+    { code:'ABP-987',  title:'深夜电台',           casts:'演员J, 演员K', files:['playlist.m3u8','media.ts','中文字幕.srt'] },
+    { code:'WAAA-111', title:'未命名作品',         casts:'演员L',        files:['playlist.m3u8','media.ts'] }
+  ];
+
+  // 搜索模拟：q === 'err' 触发错误；返回 [{movie, kind:'dir'|'file', name}]
+  function searchDrive(q, includeFiles, cb){
+    var key = q.trim().toLowerCase();
+    setTimeout(function(){
+      if (key === 'err') { cb(new Error('搜索失败: errno=31045 需要验证')); return; }
+      var hits = [];
+      MOVIES.forEach(function(m){
+        if (m.code.toLowerCase().indexOf(key) >= 0) { hits.push({ movie:m, kind:'dir', name:m.code }); return; }
+        if (includeFiles) {
+          for (var i = 0; i < m.files.length; i++) {
+            if (m.files[i].toLowerCase().indexOf(key) >= 0) {
+              hits.push({ movie:m, kind:'file', name:m.files[i] });
+              return;
+            }
+          }
+        }
+      });
+      cb(null, hits);
+    }, 280);
+  }
+
+  /* ---------- 共用渲染 ---------- */
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+  function highlight(text, q){
+    var key = q.trim();
+    if (!key) return esc(text);
+    var idx = text.toLowerCase().indexOf(key.toLowerCase());
+    if (idx < 0) return esc(text);
+    return esc(text.slice(0, idx)) + '<mark>' + esc(text.slice(idx, idx + key.length)) + '</mark>' + esc(text.slice(idx + key.length));
+  }
+
+  function dirCardHTML(m, q){
+    var title = m.title || m.code;
+    var sub = (q ? highlight(m.code, q) : esc(m.code)) + ' · ' + esc(m.casts);
+    return '<button class="card" data-code="' + esc(m.code) + '">' +
+      '<div class="card-main">' +
+        '<div class="card-title">' + esc(title) + '</div>' +
+        '<div class="card-sub">' + sub + '</div>' +
+      '</div>' +
+      '<span class="play">播放</span>' +
+    '</button>';
+  }
+
+  function hitCardHTML(hit, q){
+    var m = hit.movie, title = m.title || m.code;
+    var sub;
+    if (hit.kind === 'dir') {
+      sub = '<span class="kind">目录名匹配</span>　' + highlight(m.code, q) + ' · ' + esc(m.casts);
+    } else {
+      sub = '<span class="kind">目录内文件</span>　' + highlight(hit.name, q) + '　·　' + highlight(m.code, q);
+    }
+    return '<button class="card" data-code="' + esc(m.code) + '">' +
+      '<div class="card-main">' +
+        '<div class="card-title">' + esc(title) + '</div>' +
+        '<div class="card-sub">' + sub + '</div>' +
+      '</div>' +
+      '<span class="play">播放</span>' +
+    '</button>';
+  }
+
+  function listHTML(){
+    return MOVIES.map(function(m){ return dirCardHTML(m, ''); }).join('') + '<div class="end">已经到底了</div>';
+  }
+
+  function summaryHTML(count, q, extraRight){
+    return '<div class="summary"><span>找到 ' + count + ' 部影片 · 在 ' + esc(MEDIA_ROOT) + ' 内搜索「' + esc(q.trim()) + '」</span><span class="grow"></span>' + (extraRight || '') + '</div>';
+  }
+
+  function resultsHTML(hits, q, extraRight){
+    if (hits.length === 0) {
+      return summaryHTML(0, q, extraRight) +
+        '<div class="center-box">没有找到包含「' + esc(q.trim()) + '」的目录或文件' +
+        '<span style="font-size:12px">搜索匹配网盘目录名与文件名，不搜影片标题和演员</span></div>';
+    }
+    return summaryHTML(hits.length, q, extraRight) + hits.map(function(h){ return hitCardHTML(h, q); }).join('');
+  }
+
+  function errorHTML(msg, retryAttr){
+    return '<div class="errbox"><span>加载失败：' + esc(msg) + '</span><button class="retry" ' + retryAttr + '>重试</button></div>';
+  }
+
+  var snackTimer = null;
+  function toast(msg){
+    var el = document.getElementById('snack');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(snackTimer);
+    snackTimer = setTimeout(function(){ el.classList.remove('show'); }, 1600);
+  }
+
+  /* ===================== 方案 A：常驻搜索框 ===================== */
+  var vaInput = document.getElementById('vaInput');
+  var vaClear = document.getElementById('vaClear');
+  var vaBody = document.getElementById('vaBody');
+  var vaSort = document.getElementById('vaSort');
+  var vaTimer = null, vaSeq = 0, vaMode = 'list';
+
+  function renderVAList(){
+    vaMode = 'list';
+    vaSort.style.display = 'flex';
+    vaBody.innerHTML = listHTML();
+  }
+  function runVASearch(q, immediate){
+    clearTimeout(vaTimer);
+    var seq = ++vaSeq;
+    function go(){
+      if (seq !== vaSeq) return;
+      vaMode = 'search';
+      vaSort.style.display = 'none';
+      if (!q.trim()) { renderVAList(); return; }
+      vaBody.innerHTML = '<div class="center-box"><div class="spinner"></div>正在搜索…</div>';
+      searchDrive(q, true, function(err, hits){
+        if (seq !== vaSeq) return;
+        if (err) { vaBody.innerHTML = errorHTML(err.message, 'data-retry="va"'); return; }
+        vaBody.innerHTML = resultsHTML(hits, q, '');
+      });
+    }
+    if (immediate) go(); else vaTimer = setTimeout(go, 350);
+  }
+  function syncVA(){
+    var q = vaInput.value;
+    vaClear.classList.toggle('hidden', q.length === 0);
+    if (!q.trim()) { clearTimeout(vaTimer); vaSeq++; renderVAList(); }
+    else runVASearch(q, false);
+  }
+  vaInput.addEventListener('input', syncVA);
+  vaInput.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); runVASearch(vaInput.value, true); } });
+  vaClear.addEventListener('click', function(){ vaInput.value = ''; syncVA(); vaInput.focus(); });
+  vaBody.addEventListener('click', function(e){
+    var card = e.target.closest('.card');
+    if (card) { toast('播放 ' + card.dataset.code); return; }
+    if (e.target.closest('[data-retry="va"]')) runVASearch(vaInput.value, true);
+  });
+
+  /* ===================== 方案 B：标题栏搜索 ===================== */
+  var vbEl = document.getElementById('vb');
+  var vbInput = document.getElementById('vbInput');
+  var vbClear = document.getElementById('vbClear');
+  var vbBody = document.getElementById('vbBody');
+  var vbSort = document.getElementById('vbSort');
+  var vbTimer = null, vbSeq = 0;
+
+  function renderVBList(){
+    vbEl.classList.remove('b-searching');
+    vbSort.style.display = 'flex';
+    vbBody.innerHTML = listHTML();
+  }
+  function openVBSearch(){
+    vbEl.classList.add('b-searching');
+    vbSort.style.display = 'none';
+    vbBody.innerHTML = '<div class="center-box">输入目录名或文件名开始搜索<br><span style="font-size:12px">搜索范围 ' + esc(MEDIA_ROOT) + '</span></div>';
+    vbInput.value = '';
+    vbClear.classList.add('hidden');
+    vbInput.focus();
+  }
+  function closeVBSearch(){
+    clearTimeout(vbTimer); vbSeq++;
+    vbEl.classList.remove('b-searching');
+    vbSort.style.display = 'flex';
+    renderVBList();
+  }
+  function runVBSearch(q, immediate){
+    clearTimeout(vbTimer);
+    var seq = ++vbSeq;
+    function go(){
+      if (seq !== vbSeq) return;
+      if (!q.trim()) {
+        vbBody.innerHTML = '<div class="center-box">输入目录名或文件名开始搜索<br><span style="font-size:12px">搜索范围 ' + esc(MEDIA_ROOT) + '</span></div>';
+        return;
+      }
+      vbBody.innerHTML = '<div class="center-box"><div class="spinner"></div>正在搜索…</div>';
+      searchDrive(q, true, function(err, hits){
+        if (seq !== vbSeq) return;
+        if (err) { vbBody.innerHTML = errorHTML(err.message, 'data-retry="vb"'); return; }
+        vbBody.innerHTML = resultsHTML(hits, q, '');
+      });
+    }
+    if (immediate) go(); else vbTimer = setTimeout(go, 350);
+  }
+  function syncVB(){
+    var q = vbInput.value;
+    vbClear.classList.toggle('hidden', q.length === 0);
+    if (!q.trim()) { clearTimeout(vbTimer); vbSeq++; runVBSearch('', true); }
+    else runVBSearch(q, false);
+  }
+  document.getElementById('vbSearchBtn').addEventListener('click', openVBSearch);
+  document.getElementById('vbExit').addEventListener('click', closeVBSearch);
+  vbInput.addEventListener('input', syncVB);
+  vbInput.addEventListener('keydown', function(e){
+    if (e.key === 'Enter') { e.preventDefault(); runVBSearch(vbInput.value, true); }
+    if (e.key === 'Escape') { e.preventDefault(); closeVBSearch(); }
+  });
+  vbClear.addEventListener('click', function(){ vbInput.value = ''; syncVB(); vbInput.focus(); });
+  vbBody.addEventListener('click', function(e){
+    var card = e.target.closest('.card');
+    if (card) { toast('播放 ' + card.dataset.code); return; }
+    if (e.target.closest('[data-retry="vb"]')) runVBSearch(vbInput.value, true);
+  });
+  // B 的搜索态点卡片后，保持搜索态（可继续搜下一部）
+
+  /* ===================== 方案 C：独立搜索页 ===================== */
+  var vcPage = document.getElementById('vcPage');
+  var vcInput = document.getElementById('vcInput');
+  var vcClear = document.getElementById('vcClear');
+  var vcBody = document.getElementById('vcBody');
+  var vcScope = 'dir';
+  var vcRecent = ['SSIS', '中文字幕', 'IPX'];
+  var vcTimer = null, vcSeq = 0;
+
+  document.getElementById('vcListBody').innerHTML = listHTML();
+
+  function renderVCHome(){
+    clearTimeout(vcTimer); vcSeq++;
+    var html = '';
+    if (vcRecent.length) {
+      html += '<div class="recent-label">最近搜索</div><div class="chips">' +
+        vcRecent.map(function(r){ return '<button class="chip" data-recent="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') +
+        '</div>';
+    }
+    html += '<div class="center-box" style="min-height:180px">输入关键词搜索 ' + esc(MEDIA_ROOT) + '<br><span style="font-size:12px">当前范围：' + (vcScope === 'dir' ? '仅目录名' : '目录名 + 目录内文件') + '</span></div>';
+    vcBody.innerHTML = html;
+  }
+  function pushRecent(q){
+    q = q.trim();
+    if (!q) return;
+    vcRecent = [q].concat(vcRecent.filter(function(x){ return x !== q; })).slice(0, 6);
+  }
+  function runVCSearch(q, immediate){
+    clearTimeout(vcTimer);
+    var seq = ++vcSeq;
+    function go(){
+      if (seq !== vcSeq) return;
+      if (!q.trim()) { renderVCHome(); return; }
+      vcBody.innerHTML = '<div class="center-box"><div class="spinner"></div>正在搜索…</div>';
+      searchDrive(q, vcScope === 'all', function(err, hits){
+        if (seq !== vcSeq) return;
+        if (err) { vcBody.innerHTML = errorHTML(err.message, 'data-retry="vc"'); return; }
+        pushRecent(q);
+        vcBody.innerHTML = resultsHTML(hits, q, '');
+      });
+    }
+    if (immediate) go(); else vcTimer = setTimeout(go, 350);
+  }
+  function syncVC(){
+    var q = vcInput.value;
+    vcClear.classList.toggle('hidden', q.length === 0);
+    if (!q.trim()) { clearTimeout(vcTimer); vcSeq++; renderVCHome(); }
+    else runVCSearch(q, false);
+  }
+  function openVCPage(){
+    vcPage.classList.add('open');
+    vcInput.value = '';
+    vcClear.classList.add('hidden');
+    renderVCHome();
+    setTimeout(function(){ vcInput.focus(); }, 200);
+  }
+  function closeVCPage(){
+    vcPage.classList.remove('open');
+    clearTimeout(vcTimer); vcSeq++;
+    vcInput.value = '';
+    vcInput.blur();
+  }
+  document.getElementById('vcSearchBtn').addEventListener('click', openVCPage);
+  document.getElementById('vcBack').addEventListener('click', closeVCPage);
+  vcInput.addEventListener('input', syncVC);
+  vcInput.addEventListener('keydown', function(e){
+    if (e.key === 'Enter') { e.preventDefault(); pushRecent(vcInput.value); runVCSearch(vcInput.value, true); }
+    if (e.key === 'Escape') { e.preventDefault(); closeVCPage(); }
+  });
+  vcClear.addEventListener('click', function(){ vcInput.value = ''; syncVC(); vcInput.focus(); });
+  vcBody.addEventListener('click', function(e){
+    var card = e.target.closest('.card');
+    if (card) { toast('播放 ' + card.dataset.code); return; }
+    var chip = e.target.closest('[data-recent]');
+    if (chip) { vcInput.value = chip.dataset.recent; syncVC(); vcInput.focus(); return; }
+    if (e.target.closest('[data-retry="vc"]')) runVCSearch(vcInput.value, true);
+  });
+  document.getElementById('vcSeg').addEventListener('click', function(e){
+    var btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    vcScope = btn.dataset.scope;
+    Array.prototype.forEach.call(document.querySelectorAll('#vcSeg .seg-btn'), function(b){ b.classList.toggle('on', b === btn); });
+    if (vcInput.value.trim()) runVCSearch(vcInput.value, true); else renderVCHome();
+  });
+
+  /* ---------- 切换 ---------- */
+  var notes = {
+    a: {
+      title: '方案 A · 常驻搜索框',
+      text: '搜索框常驻在标题下方、排序条上方。输入后 350ms 防抖触发搜索，列表区整体切换为搜索结果（排序条隐藏，因为网盘搜索接口不支持排序），结果头显示搜索范围与命中数。点输入框的 × 清空后回到目录列表，排序条恢复。删除排序里的「大小」在三个方案里一致。',
+      points: [
+        '优点：一眼可见、一次点击即可输入，发现成本最低',
+        '代价：常驻占约 56dp 高度；浏览列表时仍是一个显眼的输入框，视觉噪音大一些',
+        '实现最简单：列表页一个状态字段 query 决定渲染列表还是结果'
+      ]
+    },
+    b: {
+      title: '方案 B · 标题栏搜索图标',
+      text: '列表页的标题行右侧放一个搜索图标。点击后整行标题变成搜索输入行（左侧返回箭头退出搜索、右侧清除），排序条隐藏，列表区显示搜索前提示与结果。退出搜索直接恢复原列表，不重新请求。',
+      points: [
+        '优点：浏览目录时页面完全干净、不占高度；搜索是显式进入的临时模式，边界清楚',
+        '代价：多一次点击；图标入口的发现性弱于常驻输入框；需处理返回按钮与搜索返回箭头两套返回语义'
+      ]
+    },
+    c: {
+      title: '方案 C · 独立搜索页',
+      text: '点击标题栏搜索图标进入盖住整页的搜索页：顶部返回 + 输入框，下方是范围切换（仅目录名 / 含目录内文件），空查询时展示最近搜索，输入后实时出结果。点返回回到原目录列表，列表现场（滚动位置、已加载页）保持不变。',
+      points: [
+        '优点：空间最充裕，可以承载最近搜索、范围开关等辅助；搜索与浏览职责分离，未来加筛选也不挤',
+        '代价：多一层页面和转场；最近搜索需要决定存不存（存的话要新增存储）；范围切换增加了理解成本'
+      ]
+    }
+  };
+
+  var notesEl = document.getElementById('notes');
+  function renderNotes(){
+    var n = notes[state.v];
+    var lis = (n.points || []).map(function(p){ return '<li>' + p + '</li>'; }).join('');
+    notesEl.innerHTML = '<h2>' + n.title + '</h2><p>' + n.text + '</p>' + (lis ? '<ul>' + lis + '</ul>' : '');
+  }
+
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  function applyState(){
+    document.body.dataset.theme = state.theme;
+    document.getElementById('themeBtn').textContent = state.theme === 'dark' ? '切换浅色' : '切换深色';
+    ['a','b','c'].forEach(function(k){
+      document.getElementById('v' + k).classList.toggle('on', k === state.v);
+    });
+    tabs.forEach(function(t){ t.classList.toggle('active', t.dataset.v === state.v); });
+    if (state.v !== 'c') closeVCPage();
+    renderNotes();
+  }
+  tabs.forEach(function(t){ t.addEventListener('click', function(){ state.v = t.dataset.v; applyState(); }); });
+  document.getElementById('themeBtn').addEventListener('click', function(){
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    applyState();
+  });
+  // 方向键切换（输入框聚焦时不拦截）
+  document.addEventListener('keydown', function(e){
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    e.preventDefault();
+    var order = ['a','b','c'];
+    var i = order.indexOf(state.v);
+    state.v = order[(i + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length];
+    applyState();
+  });
+
+  applyState();
+  renderVAList();
+  renderVBList();
+
+  /* ---------- 截图 / 直达状态辅助 ---------- */
+  var q0 = params.get('q');
+  if (q0) {
+    if (state.v === 'a') { vaInput.value = q0; vaClear.classList.toggle('hidden', false); runVASearch(q0, true); }
+    if (state.v === 'b') { openVBSearch(); vbInput.value = q0; vbClear.classList.toggle('hidden', false); runVBSearch(q0, true); }
+    if (state.v === 'c') {
+      openVCPage(); vcInput.value = q0; vcClear.classList.toggle('hidden', false); runVCSearch(q0, true);
+    }
+  }
+  if (params.get('scope') === 'all') {
+    var btn = document.querySelector('#vcSeg .seg-btn[data-scope="all"]');
+    if (btn) btn.click();
+  }
+})();
+</script>
+</body>
+</html>
